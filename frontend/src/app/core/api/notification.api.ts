@@ -1,6 +1,7 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
+import { SKIP_ERROR_TOAST } from '../http/problem';
 import { NotificationDto, Page } from '../models';
 
 @Injectable({ providedIn: 'root' })
@@ -15,8 +16,11 @@ export class NotificationApi {
     return this.http.get<Page<NotificationDto>>('/api/notifications', { params });
   }
 
+  /** Background poll: the store handles failures itself, so keep the global error snackbar quiet. */
   unreadCount(): Observable<{ count: number }> {
-    return this.http.get<{ count: number }>('/api/notifications/unread-count');
+    return this.http.get<{ count: number }>('/api/notifications/unread-count', {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
 
   markRead(id: number): Observable<void> {

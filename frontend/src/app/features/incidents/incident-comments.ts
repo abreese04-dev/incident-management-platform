@@ -42,7 +42,8 @@ export const COMMENT_MAX = 5000;
       }
     </ol>
 
-    <form class="composer" (ngSubmit)="submit()">
+    <!-- Standalone FormControls only: there is no NgForm here, so (ngSubmit) never fires. Handle the native event. -->
+    <form class="composer" (submit)="$event.preventDefault(); submit()">
       <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
         <mat-label>{{ internal.value ? 'Add an internal note' : 'Add a comment' }}</mat-label>
         <textarea matInput rows="3" [formControl]="body" [maxlength]="max" data-testid="comment-input"></textarea>
