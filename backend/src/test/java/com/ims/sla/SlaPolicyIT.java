@@ -49,7 +49,7 @@ class SlaPolicyIT extends AbstractIntegrationTest {
 		Actor agent = newActor(Role.AGENT);
 		JsonNode first = json(get(agent, "/api/sla-policies"));
 
-		Set<String> keys = cacheKeys();
+		Set<String> keys = cacheKeys(); // the put is acknowledged before the response returns: no polling needed
 		assertThat(keys).isNotEmpty();
 		String key = keys.iterator().next();
 		assertThat(key).startsWith("ims:slaPolicies");
@@ -76,11 +76,8 @@ class SlaPolicyIT extends AbstractIntegrationTest {
 					.andExpect(jsonPath("$.priority").value("P4"))
 					.andExpect(jsonPath("$.responseMinutes").value(30))
 					.andExpect(jsonPath("$.resolutionMinutes").value(600));
-			// the eviction is transaction-aware (runs after commit), so give it a moment instead of racing it
-			long t0 = System.nanoTime();
-			while (!cacheKeys().isEmpty() && System.nanoTime() - t0 < 3_000_000_000L) {
-				Thread.sleep(50);
-			}
+			// no waiting: the eviction runs after the commit but is acknowledged by Redis before the response returns
+			// (see CommitAwareCache and docs/lessons-learned.md)
 			assertThat(cacheKeys()).as("evicted by the update").isEmpty();
 
 			JsonNode reread = p4(admin);

@@ -18,6 +18,9 @@ spring:
     redis:
       host: ${IMS_REDIS_HOST:localhost}
       port: ${IMS_REDIS_PORT:6379}
+      # short timeouts: a Redis outage must cost a request milliseconds (publish/cache are best effort), not 60 s
+      timeout: 2s
+      connect-timeout: 2s
     web:
       pageable:
         default-page-size: 20
@@ -40,6 +43,11 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+      instance: ${ims.instance-id}
+    distribution:
+      # the Grafana dashboard reads http_server_requests_seconds_bucket
+      percentiles-histogram:
+        http.server.requests: true
 
 logging:
   pattern:
@@ -61,4 +69,13 @@ ims:
     default-ttl: 10m
     ttls:
       slaPolicies: 10m
-      analyticsSummary: 30s
+      analytics: 30s
+  instance-id: ${IMS_INSTANCE_ID:local}
+  sla:
+    scanner-enabled: true
+    scan-interval: 60s
+  websocket:
+    # Same-origin is always allowed (nginx proxies /ws on the same host as the SPA). This list adds further origins,
+    # here the Angular dev server (ng serve); override with IMS_WEBSOCKET_ALLOWED_ORIGIN_PATTERNS.
+    allowed-origin-patterns:
+      - http://localhost:4200

@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -35,7 +36,10 @@ import tools.jackson.databind.json.JsonMapper;
  * One shared Spring context (and one Postgres + Redis pair) for all integration tests. Tests isolate themselves by
  * creating their own users and incidents with unique values instead of cleaning the database.
  */
-@SpringBootTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+		"spring.jpa.properties.hibernate.generate_statistics=true",
+		// tests call SlaScanner.scan() themselves; a background scan would race their assertions
+		"ims.sla.scanner-enabled=false" })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @RecordApplicationEvents
@@ -47,6 +51,9 @@ public abstract class AbstractIntegrationTest {
 	public record Actor(long id, String email, Role role, String token) {
 	}
 
+	/** The real HTTP/WebSocket port (the context starts a server; MockMvc is used for REST calls). */
+	@LocalServerPort
+	protected int port;
 	@Autowired
 	protected MockMvc mvc;
 	@Autowired

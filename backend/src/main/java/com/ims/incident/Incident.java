@@ -235,6 +235,13 @@ public class Incident {
 		this.closedAt = closedAt;
 	}
 
+	/** SLA scanner: flags the breach and bumps the escalation level (priority and due dates stay as they are). */
+	public void markSlaBreached(Instant now) {
+		this.slaBreached = true;
+		this.escalationLevel++;
+		this.updatedAt = now;
+	}
+
 	public void touch(Instant now) {
 		this.updatedAt = now;
 	}

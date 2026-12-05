@@ -7,13 +7,16 @@ import com.ims.incident.Priority;
 import com.ims.incident.Status;
 
 /**
- * Published (inside the mutating transaction) for every incident change. Listeners that must only act on committed
- * data use {@code @TransactionalEventListener(AFTER_COMMIT)}; the realtime and notification milestone builds on this.
+ * Published (inside the mutating transaction) for every incident change. Listeners that must write to the database
+ * in the same transaction (notifications) use a plain {@code @EventListener}; listeners that must only act on
+ * committed data (real-time fan-out, metrics) use {@code @TransactionalEventListener(AFTER_COMMIT)}.
  *
+ * @param actorId            null for system-originated events (SLA_BREACHED from the scanner)
  * @param previousAssigneeId assignee before the change (ASSIGNED only)
  * @param previousStatus     status before the change (STATUS_CHANGED only)
  * @param commentPublic      COMMENTED only: false for internal notes, which must not notify the reporter
  * @param commentAuthorId    COMMENTED only
+ * @param createdAt          when the incident was created (the resolution-time metric is measured from it)
  */
 public record IncidentDomainEvent(
 		Type type,
@@ -28,30 +31,31 @@ public record IncidentDomainEvent(
 		Long previousAssigneeId,
 		Status previousStatus,
 		Boolean commentPublic,
-		Long commentAuthorId) {
+		Long commentAuthorId,
+		Instant createdAt) {
 
 	public enum Type {
-		CREATED, UPDATED, ASSIGNED, STATUS_CHANGED, ESCALATED, COMMENTED
+		CREATED, UPDATED, ASSIGNED, STATUS_CHANGED, ESCALATED, COMMENTED, SLA_BREACHED
 	}
 
 	/** Snapshot of the incident as it is after the change (the entity must already be flushed so version is current). */
 	public static IncidentDomainEvent of(Type type, Incident i, Long actorId, Instant occurredAt) {
 		return new IncidentDomainEvent(type, i.getId(), i.getReporterId(), i.getAssigneeId(), actorId, occurredAt,
-				i.getStatus(), i.getPriority(), i.getVersion(), null, null, null, null);
+				i.getStatus(), i.getPriority(), i.getVersion(), null, null, null, null, i.getCreatedAt());
 	}
 
 	public IncidentDomainEvent withPreviousAssignee(Long previousAssigneeId) {
 		return new IncidentDomainEvent(type, incidentId, reporterId, assigneeId, actorId, occurredAt, status, priority,
-				version, previousAssigneeId, previousStatus, commentPublic, commentAuthorId);
+				version, previousAssigneeId, previousStatus, commentPublic, commentAuthorId, createdAt);
 	}
 
 	public IncidentDomainEvent withPreviousStatus(Status previousStatus) {
 		return new IncidentDomainEvent(type, incidentId, reporterId, assigneeId, actorId, occurredAt, status, priority,
-				version, previousAssigneeId, previousStatus, commentPublic, commentAuthorId);
+				version, previousAssigneeId, previousStatus, commentPublic, commentAuthorId, createdAt);
 	}
 
 	public IncidentDomainEvent withComment(boolean isPublic, long authorId) {
 		return new IncidentDomainEvent(type, incidentId, reporterId, assigneeId, actorId, occurredAt, status, priority,
-				version, previousAssigneeId, previousStatus, isPublic, authorId);
+				version, previousAssigneeId, previousStatus, isPublic, authorId, createdAt);
 	}
 }

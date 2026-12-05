@@ -24,7 +24,7 @@ import com.ims.TestcontainersConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Own Spring context and own containers: the demo profile must start against an empty database. */
-@SpringBootTest
+@SpringBootTest(properties = "ims.sla.scanner-enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("demo")

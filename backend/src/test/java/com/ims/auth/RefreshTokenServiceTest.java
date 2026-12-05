@@ -45,7 +45,8 @@ class RefreshTokenServiceTest {
 	@BeforeEach
 	void setUp() {
 		ImsProperties props = new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15)),
-				new ImsProperties.Auth(TTL, false), new ImsProperties.Cache(Duration.ofMinutes(10), java.util.Map.of()));
+				new ImsProperties.Auth(TTL, false), new ImsProperties.Cache(Duration.ofMinutes(10), java.util.Map.of()),
+				new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(java.util.List.of()), "test");
 		service = new RefreshTokenService(tokens, users, props, Fixtures.clockAt(NOW));
 	}
 
