@@ -13,6 +13,7 @@ import com.ims.auth.AuthDtos.AuthResponse;
 import com.ims.auth.AuthDtos.LoginRequest;
 import com.ims.auth.AuthDtos.RegisterRequest;
 import com.ims.common.error.UnauthenticatedException;
+import com.ims.common.metrics.ImsMetrics;
 import com.ims.user.Role;
 import com.ims.user.User;
 import com.ims.user.UserDto;
@@ -32,10 +33,12 @@ public class AuthService {
 	private final AccessTokenService accessTokens;
 	private final RefreshTokenService refreshTokens;
 	private final AuditService audit;
+	private final ImsMetrics metrics;
 	private final String dummyHash;
 
 	public AuthService(UserRepository users, UserService userService, PasswordEncoder encoder,
-			AccessTokenService accessTokens, RefreshTokenService refreshTokens, AuditService audit) {
+			AccessTokenService accessTokens, RefreshTokenService refreshTokens, AuditService audit, ImsMetrics metrics) {
+		this.metrics = metrics;
 		this.users = users;
 		this.userService = userService;
 		this.encoder = encoder;
@@ -59,12 +62,16 @@ public class AuthService {
 		// Always run one BCrypt comparison so response time does not reveal whether the email exists.
 		boolean passwordOk = encoder.matches(req.password(), user != null ? user.getPasswordHash() : dummyHash);
 		if (user == null || !passwordOk) {
+			metrics.login(false);
 			throw new UnauthenticatedException("Invalid email or password.");
 		}
 		if (!user.isActive()) {
+			metrics.login(false);
 			throw new UnauthenticatedException("This account is disabled.");
 		}
-		return session(user, refreshTokens.startFamily(user.getId()));
+		Session session = session(user, refreshTokens.startFamily(user.getId()));
+		metrics.login(true);
+		return session;
 	}
 
 	@Transactional(noRollbackFor = com.ims.common.error.ApiException.class)

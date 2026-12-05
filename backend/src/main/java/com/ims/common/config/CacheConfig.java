@@ -3,12 +3,15 @@ package com.ims.common.config;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
@@ -20,7 +23,13 @@ import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 @EnableCaching
 public class CacheConfig {
 
+	/**
+	 * Redis-backed cache manager. It backs off when {@code spring.cache.type} is anything but {@code redis} (unset
+	 * counts as redis), so benchmarks can run with {@code spring.cache.type=none}: {@code @EnableCaching} stays, and
+	 * Spring Boot's own cache auto-configuration then provides a no-op manager.
+	 */
 	@Bean
+	@ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis", matchIfMissing = true)
 	public CacheManager cacheManager(RedisConnectionFactory connectionFactory, ImsProperties props) {
 		// Typing is restricted to our own DTOs and JDK collections: no arbitrary-class deserialization from Redis.
 		GenericJacksonJsonRedisSerializer json = GenericJacksonJsonRedisSerializer.builder()
@@ -41,11 +50,16 @@ public class CacheConfig {
 		Map<String, RedisCacheConfiguration> perCache = new HashMap<>();
 		props.cache().ttls().forEach((name, ttl) -> perCache.put(name, defaults.entryTtl(ttl)));
 
-		return RedisCacheManager.builder(connectionFactory)
-				.cacheDefaults(defaults)
-				.withInitialCacheConfigurations(perCache)
-				// puts and evictions happen after the surrounding DB transaction commits, so readers never re-cache stale data
-				.transactionAware()
-				.build();
+		RedisCacheManager manager = new RedisCacheManager(RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory),
+				defaults, perCache) {
+			@Override
+			protected Cache decorateCache(Cache cache) {
+				// puts and evictions happen after the surrounding DB transaction commits (readers never re-cache stale
+				// data) and are acknowledged by Redis before the caller continues (see CommitAwareCache)
+				return isTransactionAware() ? new CommitAwareCache(cache) : cache;
+			}
+		};
+		manager.setTransactionAware(true);
+		return manager;
 	}
 }

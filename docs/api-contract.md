@@ -147,11 +147,13 @@ CLOSED      -> (terminal)
 
 `NotificationType`: `ASSIGNED | STATUS_CHANGED | COMMENT_ADDED | ESCALATED | SLA_BREACHED`
 
-Who gets notified (never the actor themselves):
+Who gets notified (never the actor themselves; only active users; each user at most once per event):
 - assigned: the new assignee
 - status changed: the reporter
-- public comment: the reporter and the assignee
-- escalated or SLA breached: the assignee and all active admins
+- public comment: the reporter and the assignee (internal notes notify nobody)
+- escalated or SLA breached: the assignee and all active admins (an SLA breach has no actor, so nobody is excluded)
+
+Notifications are written in the same transaction as the incident change. `POST /{id}/read` is idempotent, and another user's id is `404 NOT_FOUND`. The list is always newest first (a `sort` parameter is ignored). Example messages: `INC-42 was assigned to you by Alex Rivera`, `INC-42 was moved to in progress by Alex Rivera`, `Alex Rivera commented on INC-42`, `INC-42 was escalated to P2 by Alex Rivera`, `INC-42 (P1) breached its SLA`.
 
 ## Analytics, SLA, audit
 
@@ -180,6 +182,10 @@ AnalyticsSummary {
 }
 ```
 
+The window is the last `days` UTC calendar days **including today**, starting at 00:00 UTC of the first day, so `dailyVolume` has exactly `days` entries and its sums equal `createdInWindow` / `resolvedInWindow`. `resolvedInWindow` counts incidents whose current `resolvedAt` is in the window (reopening clears it). Percentages and means are rounded to one decimal and are `null` when there is nothing to average. `days` outside 1-365 is `400 VALIDATION_FAILED` with `errors[0].field = "days"`; a non-numeric value is `400 BAD_REQUEST`. A requester gets `403` before the parameter is looked at.
+
+`INCIDENT_SLA_BREACHED` audit rows have `actor: null` and `details: {"breach": "RESPONSE" | "RESOLUTION", "dueAt": "<the missed deadline>"}`. A missed resolution deadline is reported as `RESOLUTION` even when the response deadline was missed too.
+
 Audit `action` values: `USER_REGISTERED, USER_CREATED, USER_UPDATED, INCIDENT_CREATED, INCIDENT_UPDATED, INCIDENT_ASSIGNED, INCIDENT_STATUS_CHANGED, INCIDENT_ESCALATED, INCIDENT_SLA_BREACHED, COMMENT_ADDED, SLA_POLICY_UPDATED`. `entityType`: `USER, INCIDENT, SLA_POLICY` (SLA_POLICY uses entityId 1-4 for P1-P4). `details` holds the change, for example `{"from":"OPEN","to":"IN_PROGRESS"}` or `{"changes":{"priority":["P3","P2"]}}`.
 
 ## Real-time (WebSocket + STOMP)
@@ -188,6 +194,11 @@ Audit `action` values: `USER_REGISTERED, USER_CREATED, USER_UPDATED, INCIDENT_CR
 - `/topic/incidents`: staff only (SUBSCRIBE is rejected for requesters). Receives an `IncidentEvent` for every committed incident change.
 - `/user/queue/notifications`: per user. Receives a `NotificationDto` as each notification is created.
 - Events are published **after the database transaction commits** and are relayed through Redis pub/sub, so every backend instance delivers them to its own connected clients.
+- Every other SUBSCRIBE destination is denied, and clients may not SEND at all (there are no application destinations). Any rejection (missing or invalid token at CONNECT, forbidden SUBSCRIBE, any SEND) is answered with a STOMP `ERROR` frame (`message` header explains why) and the server then closes the WebSocket.
+- The token is only checked at CONNECT. A socket that outlives the 15 minute access token keeps working; reconnect with a fresh token (see lessons-learned).
+- The server sends STOMP heartbeats every 10 s (and expects them every 10 s), so idle proxies do not cut quiet sockets.
+- Handshake origins: same-origin always, plus the patterns in `ims.websocket.allowed-origin-patterns` (default `http://localhost:4200`). A reverse proxy must forward the original `Host` header so the same-origin check sees the public host.
+- Delivery is at-most-once (Redis pub/sub). Notifications are persisted, so clients reconcile with `GET /api/notifications` after a reconnect.
 
 ```ts
 IncidentEvent {
@@ -200,4 +211,6 @@ IncidentEvent {
 ## Operations
 
 - Actuator runs on the **management port 8081**, which is not routed by the public proxy: `/actuator/health`, `/actuator/health/{liveness,readiness}`, `/actuator/prometheus`, `/actuator/info`, `/actuator/metrics`.
-- Custom metrics: `ims.incidents.created{priority}`, `ims.incidents.resolved{priority}`, `ims.incidents.resolution.time{priority}` (timer), `ims.sla.breaches{priority}`, `ims.auth.login{outcome}`, `ims.websocket.sessions` (gauge).
+- Custom metrics: `ims.incidents.created{priority}`, `ims.incidents.resolved{priority}`, `ims.incidents.resolution.time{priority}` (timer), `ims.sla.breaches{priority}`, `ims.auth.login{outcome=success|failure}`, `ims.websocket.sessions` (gauge, open STOMP sessions on this instance). Every metric carries the common tags `application` and `instance` (`ims.instance-id`, env `IMS_INSTANCE_ID`, default `local`). `http.server.requests` publishes histogram buckets (`http_server_requests_seconds_bucket`).
+- The Redis cache can be switched off for benchmarks with `spring.cache.type=none` (env `SPRING_CACHE_TYPE=none`); the analytics and SLA-policy reads then go straight to Postgres.
+- The SLA scanner runs every `ims.sla.scan-interval` (default 60s) unless `ims.sla.scanner-enabled=false`.
