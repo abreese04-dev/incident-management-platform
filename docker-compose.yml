@@ -17,6 +17,7 @@ x-api: &api
     SPRING_DATA_REDIS_HOST: redis
     IMS_JWT_SECRET: ${IMS_JWT_SECRET:-local-dev-only-secret-change-me-0123456789abcdef}
     LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    SPRING_CACHE_TYPE: ${SPRING_CACHE_TYPE:-redis}   # set to "none" for the cache-off benchmark
   deploy:
     resources:
       limits: { memory: 768m }

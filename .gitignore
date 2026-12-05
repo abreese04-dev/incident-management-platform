@@ -27,3 +27,6 @@ e2e/blob-report/
 # Claude Code local
 .claude/settings.local.json
 .claude/worktrees/
+
+# Benchmark raw output (markdown summaries are committed)
+scripts/benchmark/results/*.json
