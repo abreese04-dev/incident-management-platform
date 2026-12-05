@@ -22,6 +22,9 @@ x-api: &api
     IMS_JWT_SECRET: ${IMS_JWT_SECRET:?}
     IMS_AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
     LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    # Public demo: seeds demo data on an empty DB (api-1 only; api-2 waits for it) and protects demo accounts.
+    # The real JWT secret comes from SSM; placeholder secrets are rejected at startup.
+    SPRING_PROFILES_ACTIVE: demo
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError
 
 services:
@@ -54,7 +57,6 @@ services:
     <<: *api
     environment:
       <<: *api-env
-      SPRING_PROFILES_ACTIVE: demo   # public demo: seeds demo accounts + data on an empty database
       IMS_INSTANCE_ID: api-1
 
   api-2:

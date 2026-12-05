@@ -137,7 +137,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 			Person reporter = rnd.nextDouble() < 0.88 ? requesters.get(rnd.nextInt(requesters.size()))
 					: agents.get(rnd.nextInt(agents.size()));
 
-			Status status = pickStatus(rnd, ageSec / 86400.0, ageSec);
+			Status status = pickStatus(rnd, ageSec, policy[1] * 60L);
 			boolean cancelled = status == Status.CLOSED && level == 0 && rnd.nextDouble() < 0.05;
 
 			Instant firstResponseAt = null;
@@ -354,15 +354,21 @@ public class DemoDataSeeder implements ApplicationRunner {
 		return new Object[] { actorId, action, entityType, entityId, json.writeValueAsString(details), ts(at) };
 	}
 
-	/** Older incidents are more likely to be finished; brand-new ones cannot have been resolved yet. */
-	private static Status pickStatus(Random rnd, double ageDays, long ageSec) {
-		double closedP = Math.min(0.7, 0.08 + ageDays * 0.022);
+	/**
+	 * Completion likelihood depends on age relative to the incident's own resolution window, like a healthy
+	 * service desk: most tickets past their window are done, leaving a small, realistic breached backlog.
+	 * Brand-new ones cannot have been resolved yet.
+	 */
+	private static Status pickStatus(Random rnd, long ageSec, long resolutionWindowSec) {
+		double ratio = (double) ageSec / resolutionWindowSec;
+		double doneP = ratio < 0.25 ? 0.05 : ratio < 1.0 ? 0.45 : ratio < 3.0 ? 0.9 : 0.97;
+		double closedP = doneP * 0.85;
 		double r = rnd.nextDouble();
 		Status s;
 		if (r < closedP) {
 			s = Status.CLOSED;
 		}
-		else if (r < closedP + 0.12) {
+		else if (r < doneP) {
 			s = Status.RESOLVED;
 		}
 		else {

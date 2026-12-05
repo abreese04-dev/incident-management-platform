@@ -18,6 +18,9 @@ x-api: &api
     IMS_JWT_SECRET: ${IMS_JWT_SECRET:-local-dev-only-secret-change-me-0123456789abcdef}
     LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     SPRING_CACHE_TYPE: ${SPRING_CACHE_TYPE:-redis}   # set to "none" for the cache-off benchmark
+    # demo: seeds demo data on an empty DB (api-2 starts after api-1 is healthy, so only api-1 seeds),
+    # protects the demo accounts, and accepts this public placeholder JWT secret (local use only).
+    SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-demo}
   deploy:
     resources:
       limits: { memory: 768m }
@@ -51,7 +54,6 @@ services:
     <<: *api
     environment:
       <<: *api-env
-      SPRING_PROFILES_ACTIVE: ${API1_PROFILES:-demo}   # api-1 seeds demo data (idempotent)
       IMS_INSTANCE_ID: api-1
     ports: ["8081:8081"]           # actuator (management port) for local inspection only
 

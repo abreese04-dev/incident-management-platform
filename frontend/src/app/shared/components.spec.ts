@@ -69,6 +69,17 @@ describe('SlaChip', () => {
     expect(fixture.nativeElement.textContent).toMatch(/Breached\s*2h 5m over/);
   });
 
+  it('labels a breach before the resolution deadline as a missed response', () => {
+    const fixture = TestBed.createComponent(SlaChip);
+    fixture.componentRef.setInput('state', 'BREACHED');
+    fixture.componentRef.setInput('dueAt', new Date(Date.now() + 5 * 3_600_000 + 30_000).toISOString());
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Response missed');
+    expect(text).toMatch(/5h 0m left|5h left/);
+    expect(text).not.toContain('Breached');
+  });
+
   it('hides the countdown once the incident is final or the SLA was met', () => {
     const fixture = TestBed.createComponent(SlaChip);
     fixture.componentRef.setInput('state', 'MET');

@@ -65,7 +65,7 @@ test.describe('README screenshots', () => {
   test('incident list with filters', async ({ openSession }) => {
     const { page } = await openSession('alex', { viewport: DESKTOP });
     await hideTestData(page);
-    await gotoAuthed(page, '/incidents?status=OPEN,IN_PROGRESS&priority=P1,P2');
+    await gotoAuthed(page, '/incidents?status=OPEN,IN_PROGRESS,ON_HOLD,RESOLVED');
     await expect(page.getByTestId('filter-clear')).toBeVisible();
     await expect(page.getByTestId('incident-row').first()).toBeVisible();
     await expect(page.getByLabel('Incident list')).toHaveAttribute('aria-busy', 'false');

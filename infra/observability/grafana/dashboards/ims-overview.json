@@ -127,7 +127,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (priority) (increase(ims_incidents_created_total[1h]))",
+          "expr": "sum by (priority) (increase(ims_incidents_reported_total[1h]))",
           "legendFormat": "__auto",
           "datasource": {
             "type": "prometheus",

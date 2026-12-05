@@ -36,7 +36,7 @@ public class ImsMetrics {
 	public ImsMetrics(MeterRegistry registry) {
 		for (Priority p : Priority.values()) {
 			String priority = p.name();
-			created.put(p, Counter.builder("ims.incidents.created").description("Incidents created")
+			created.put(p, Counter.builder("ims.incidents.reported").description("Incidents created")
 					.tag("priority", priority).register(registry));
 			resolved.put(p, Counter.builder("ims.incidents.resolved").description("Incidents moved to RESOLVED")
 					.tag("priority", priority).register(registry));

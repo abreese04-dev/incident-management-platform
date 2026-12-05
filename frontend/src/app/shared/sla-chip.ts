@@ -54,11 +54,21 @@ export class SlaChip {
   /** The incident is RESOLVED or CLOSED, so a countdown no longer makes sense. */
   readonly final = input(false);
 
-  readonly label = computed(() => SLA_STATE_LABEL[this.state()] ?? this.state());
+  private readonly cd = computed(() => countdownTo(this.dueAt(), this.clock.now()));
+
+  /**
+   * BREACHED while the resolution deadline is still ahead can only mean the response SLA was missed,
+   * so say that instead of the contradictory "Breached · 5h left".
+   */
+  readonly label = computed(() => {
+    const c = this.cd();
+    if (this.state() === 'BREACHED' && !this.final() && c && !c.overdue) return 'Response missed';
+    return SLA_STATE_LABEL[this.state()] ?? this.state();
+  });
   readonly icon = computed(() => ICON[this.state()] ?? 'schedule');
   readonly countdown = computed(() => {
     if (this.final() || this.state() === 'MET') return null;
-    const text = countdownTo(this.dueAt(), this.clock.now())?.text;
+    const text = this.cd()?.text;
     // Keep the chip short: "12h 48m over" instead of "overdue by 12h 48m".
     return text?.replace(/^overdue by (.*)$/, '$1 over') ?? null;
   });
