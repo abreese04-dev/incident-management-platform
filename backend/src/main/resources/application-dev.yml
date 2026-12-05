@@ -1,0 +1,5 @@
+# Local development: ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+# The secret below is public; it is accepted only because the dev profile is active (a WARN is logged).
+ims:
+  jwt:
+    secret: dev-only-jwt-secret-not-for-production-0123456789abcdef

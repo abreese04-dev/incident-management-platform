@@ -1,6 +1,9 @@
 package com.ims.common.config;
 
+import java.util.function.Consumer;
+
 import org.springframework.cache.Cache;
+import org.springframework.cache.interceptor.CacheErrorHandler;
 import org.springframework.cache.transaction.TransactionAwareCacheDecorator;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -23,35 +26,59 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 public class CommitAwareCache extends TransactionAwareCacheDecorator {
 
+	private final CacheErrorHandler errorHandler;
+
+	/** Deferred failures propagate to the committing caller (use the two-argument constructor to contain them). */
 	public CommitAwareCache(Cache targetCache) {
+		this(targetCache, null);
+	}
+
+	/**
+	 * @param errorHandler receives failures of the deferred (after commit) writes. By then the transaction is already
+	 *                     committed, so a thrown exception would turn a successful request into a 500 (for example
+	 *                     during a Redis outage). {@code null} keeps the exception.
+	 */
+	public CommitAwareCache(Cache targetCache, CacheErrorHandler errorHandler) {
 		super(targetCache);
+		this.errorHandler = errorHandler;
 	}
 
 	@Override
 	public void put(Object key, Object value) {
-		afterCommitOrNow(() -> getTargetCache().putIfAbsent(key, value));
+		afterCommitOrNow(() -> getTargetCache().putIfAbsent(key, value),
+				e -> errorHandler.handleCachePutError(e, getTargetCache(), key, value));
 	}
 
 	@Override
 	public void evict(Object key) {
-		afterCommitOrNow(() -> getTargetCache().evictIfPresent(key));
+		afterCommitOrNow(() -> getTargetCache().evictIfPresent(key),
+				e -> errorHandler.handleCacheEvictError(e, getTargetCache(), key));
 	}
 
 	@Override
 	public void clear() {
-		afterCommitOrNow(() -> getTargetCache().invalidate());
+		afterCommitOrNow(() -> getTargetCache().invalidate(), e -> errorHandler.handleCacheClearError(e, getTargetCache()));
 	}
 
-	private static void afterCommitOrNow(Runnable action) {
+	private void afterCommitOrNow(Runnable action, Consumer<RuntimeException> onDeferredFailure) {
 		if (TransactionSynchronizationManager.isSynchronizationActive()) {
 			TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 				@Override
 				public void afterCommit() {
-					action.run();
+					try {
+						action.run();
+					}
+					catch (RuntimeException e) {
+						if (errorHandler == null) {
+							throw e;
+						}
+						onDeferredFailure.accept(e);
+					}
 				}
 			});
 		}
 		else {
+			// no transaction: the cache aspect that called us applies the CacheErrorHandler to a thrown exception
 			action.run();
 		}
 	}

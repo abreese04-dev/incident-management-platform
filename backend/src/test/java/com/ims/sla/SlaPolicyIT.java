@@ -113,5 +113,35 @@ class SlaPolicyIT extends AbstractIntegrationTest {
 		put(admin, "/api/sla-policies/P1", Map.of("responseMinutes", 120, "resolutionMinutes", 60))
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("BUSINESS_RULE"));
 		put(admin, "/api/sla-policies/P9", Map.of("responseMinutes", 5, "resolutionMinutes", 60))
-				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("BAD_REQUEST"));	}
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+	}
+
+	@Test
+	void valuesAreBoundedToSaneLimits() throws Exception {
+		Actor admin = newActor(Role.ADMIN);
+		String before = p4(admin).toString();
+
+		// response: 1..10080 minutes, resolution: 1..43200 minutes
+		put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", 10_081, "resolutionMinutes", 43_200))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+				.andExpect(jsonPath("$.errors[0].field").value("responseMinutes"));
+		put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", 60, "resolutionMinutes", 43_201))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].field").value("resolutionMinutes"));
+		put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", 60, "resolutionMinutes", 5_000_000))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].field").value("resolutionMinutes"));
+		put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", -5, "resolutionMinutes", 60))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].field").value("responseMinutes"));
+		assertThat(p4(admin).toString()).isEqualTo(before);
+
+		// the bounds themselves are accepted (the policy is restored afterwards)
+		JsonNode original = p4(admin);
+		try {
+			put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", 10_080, "resolutionMinutes", 43_200)).andExpect(status().isOk());
+			put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", 1, "resolutionMinutes", 1)).andExpect(status().isOk());
+		}
+		finally {
+			put(admin, "/api/sla-policies/P4", Map.of("responseMinutes", original.get("responseMinutes").asInt(),
+					"resolutionMinutes", original.get("resolutionMinutes").asInt())).andExpect(status().isOk());
+		}
+	}
 }

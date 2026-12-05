@@ -77,23 +77,26 @@ SlaPolicyDto    { priority: Priority; responseMinutes: number; resolutionMinutes
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/register` | `{email, password (8-72 chars), fullName}` | 201 `UserDto` (role is always REQUESTER) |
-| POST | `/login` | `{email, password}` | 200 `AuthResponse` + `Set-Cookie: ims_refresh=...` |
-| POST | `/refresh` | none (uses the `ims_refresh` cookie) | 200 `AuthResponse` + rotated cookie; 401 if invalid, expired or reused |
+| POST | `/register` | `{email, password (8 chars to 72 UTF-8 bytes), fullName}` | 201 `UserDto` (role is always REQUESTER). A password over 72 bytes is `400 VALIDATION_FAILED` (BCrypt ignores the rest) |
+| POST | `/login` | `{email, password (max 72 UTF-8 bytes)}` | 200 `AuthResponse` + `Set-Cookie: ims_refresh=...`; 401 on bad credentials; 429 when rate limited by the proxy |
+| POST | `/refresh` | none (uses the `ims_refresh` cookie) | 200 `AuthResponse` + rotated cookie; 401 if invalid, expired or reused (see the grace period below) |
 | POST | `/logout` | none | 204, revokes the refresh token family and clears the cookie |
 | GET | `/me` | none | 200 `UserDto` |
 
 - Access token: JWT HS256 with a 15-minute TTL. Claims: `sub` (user id), `email`, `name`, `role`.
-- Refresh token: opaque random 256-bit value with a 7-day TTL in an `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` when `ims.auth.cookie-secure=true`). Only its SHA-256 hash is stored. It rotates on each use. Reusing a revoked token revokes its whole family.
+- Refresh token: opaque random 256-bit value with a 7-day TTL in an `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` when `ims.auth.cookie-secure=true`). Only its SHA-256 hash is stored. It rotates on each use. Reusing a revoked token revokes its whole family, with one exception:
+  - **Reuse grace period** (`ims.auth.refresh-reuse-grace`, default 10s): a token that was retired by a normal *rotation* less than the grace period ago (two tabs racing one refresh, or a reload before the first refresh response was stored) gets a plain `401` and the family is **not** revoked, so the winner's new token keeps working. A token retired by logout, by a family revocation or by a deactivation never gets a grace period, and neither does a rotated token presented after the grace period: that revokes the whole family.
 - Inactive users cannot log in or refresh (401).
+- Token freshness: the role and the active flag inside an access token can be up to 15 minutes old. Role changes and deactivation therefore take effect for ordinary requests within the access token TTL (deactivation also revokes the refresh tokens immediately). **Admin-only mutations are stricter**: `POST /api/users`, `PATCH /api/users/{id}` and `PUT /api/sla-policies/{priority}` re-load the caller from the database and return `403 FORBIDDEN` unless the caller is currently an active ADMIN, so a deactivated or demoted admin cannot keep using, or restore, their privileges with a still valid token.
+- Signing secret: the backend refuses to start unless `ims.jwt.secret` (env `IMS_JWT_SECRET`) is at least 32 bytes and not a known placeholder. Placeholders (strings containing `change-me`, `dev-only`, ...) are accepted only with the `dev`, `test` or `demo` profile, or with `ims.jwt.allow-insecure-secret=true` (local compose only), and then a loud WARN is logged. Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`.
 
 ## Users `/api/users`
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | `/api/users?role=&q=&active=&page=&size=` | staff | `q` matches name or email; used for the assignee picker. Returns `Page<UserDto>` |
-| POST | `/api/users` | ADMIN | `{email, password, fullName, role}` → 201 `UserDto` |
-| PATCH | `/api/users/{id}` | ADMIN | `{fullName?, role?, active?}` → 200 `UserDto`. An admin cannot deactivate or demote themselves (422) |
+| POST | `/api/users` | ADMIN | `{email, password (8 chars to 72 UTF-8 bytes), fullName, role}` → 201 `UserDto` |
+| PATCH | `/api/users/{id}` | ADMIN | `{fullName?, role?, active?}` → 200 `UserDto`. On your own account only `fullName` may be sent: any `role` or `active` in a self-PATCH is 422 `BUSINESS_RULE`. With the `demo` profile the seeded accounts cannot be modified at all (422 "Demo accounts cannot be modified.") |
 
 ## Incidents `/api/incidents`
 
@@ -119,8 +122,9 @@ SlaPolicyDto    { priority: Priority; responseMinutes: number; resolutionMinutes
 **Rules**
 - Creation: `status=OPEN`. `responseDueAt` and `resolutionDueAt` are set to `createdAt` plus the SLA policy for the priority.
 - Priority change (PATCH): the due dates are recalculated from the original `createdAt`.
+- SLA outcome is final: once an incident is `RESOLVED` or `CLOSED`, a priority change (PATCH with a `priority` that differs from the current one) and `escalate` return `422 BUSINESS_RULE`, because they would recalculate the due dates and rewrite whether the SLA was met. `title`, `description` and `category` stay editable. Reopen a resolved incident (`RESOLVED -> IN_PROGRESS`) to change its priority again.
 - Assign: the assignee must be an active ADMIN or AGENT, otherwise 422. Passing `null` unassigns.
-- First response: `firstResponseAt` is set the first time a staff member who is not the reporter posts a public comment or moves the incident to IN_PROGRESS.
+- First response: `firstResponseAt` is set the first time a staff member who is not the reporter posts a public comment or moves the incident to IN_PROGRESS. When it is set by a **comment**, it is written with a conditional update that does **not** bump `version` (so posting a comment can never fail with `STALE_VERSION`); other clients keep a valid version and see the new `firstResponseAt` on their next load or push. Setting it through a status transition bumps the version as usual.
 - Escalate: `escalationLevel += 1`. Priority goes up one level (P4→P3→P2→P1) unless it is already P1, and the due dates are recalculated. All admins and the assignee are notified.
 
 **Status machine**
@@ -161,7 +165,7 @@ Notifications are written in the same transaction as the incident change. `POST 
 |---|---|---|---|
 | GET | `/api/analytics/summary?days=30` (1-365) | staff | `AnalyticsSummary`, cached about 30s |
 | GET | `/api/sla-policies` | staff | `SlaPolicyDto[]` ordered P1..P4 |
-| PUT | `/api/sla-policies/{priority}` | ADMIN | `{responseMinutes, resolutionMinutes}` → `SlaPolicyDto` (applies to new incidents and priority changes) |
+| PUT | `/api/sla-policies/{priority}` | ADMIN | `{responseMinutes (1-10080), resolutionMinutes (1-43200)}` → `SlaPolicyDto` (applies to new incidents and priority changes). Out of range is `400 VALIDATION_FAILED`; `resolutionMinutes < responseMinutes` is `422` |
 | GET | `/api/audit?entityType=&entityId=&actorId=&action=&from=&to=&page=&size=` | ADMIN | `Page<AuditEventDto>` newest first |
 
 ```ts

@@ -93,11 +93,60 @@ class UserAdminIT extends AbstractIntegrationTest {
 				.andExpect(jsonPath("$.code").value("BUSINESS_RULE"));
 		assertThat(jdbc.queryForObject("select role || active from users where id = ?", String.class, admin.id())).isEqualTo("ADMINtrue");
 
-		// harmless self-updates remain possible
-		patch(admin, self, Map.of("fullName", "Still Admin", "role", "ADMIN", "active", true)).andExpect(status().isOk());
+		// ANY self-change of role or active is refused, including the "restoring" direction and no-op echoes
+		patch(admin, self, Map.of("role", "ADMIN")).andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("BUSINESS_RULE"));
+		patch(admin, self, Map.of("active", true)).andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("BUSINESS_RULE"));
+		patch(admin, self, Map.of("fullName", "Sneaky", "role", "ADMIN", "active", true)).andExpect(status().isUnprocessableContent());
+		assertThat(jdbc.queryForObject("select full_name from users where id = ?", String.class, admin.id())).startsWith("Test ADMIN");
+
+		// the display name may still be changed
+		patch(admin, self, Map.of("fullName", "Still Admin")).andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("Still Admin"));
 		// and admins can still be managed by another admin
 		Actor other = newActor(Role.ADMIN);
 		patch(other, self, Map.of("role", "AGENT")).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("AGENT"));
+	}
+
+	@Test
+	void aDeactivatedAdminWithAStillValidTokenCannotRestoreThemselvesOrDoAdminWork() throws Exception {
+		Actor victim = newActor(Role.ADMIN); // holds a valid 15 minute ADMIN token
+		Actor other = newActor(Role.ADMIN);
+		patch(other, "/api/users/" + victim.id(), Map.of("active", false)).andExpect(status().isOk());
+
+		patch(victim, "/api/users/" + victim.id(), Map.of("active", true)).andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+		patch(victim, "/api/users/" + other.id(), Map.of("fullName", "Hijack")).andExpect(status().isForbidden());
+		createUser(victim, "ghost-" + uid() + "@test.dev", "Ghost", Role.ADMIN).andExpect(status().isForbidden());
+		put(victim, "/api/sla-policies/P4", Map.of("responseMinutes", 30, "resolutionMinutes", 600)).andExpect(status().isForbidden());
+
+		assertThat(jdbc.queryForObject("select active from users where id = ?", Boolean.class, victim.id())).isFalse();
+		assertThat(jdbc.queryForObject("select full_name from users where id = ?", String.class, other.id())).startsWith("Test ADMIN");
+	}
+
+	@Test
+	void aDemotedAdminWithAStillValidTokenCannotRestoreTheirRole() throws Exception {
+		Actor victim = newActor(Role.ADMIN);
+		Actor other = newActor(Role.ADMIN);
+		patch(other, "/api/users/" + victim.id(), Map.of("role", "AGENT")).andExpect(status().isOk());
+
+		patch(victim, "/api/users/" + victim.id(), Map.of("role", "ADMIN")).andExpect(status().isForbidden());
+		patch(victim, "/api/users/" + other.id(), Map.of("role", "REQUESTER")).andExpect(status().isForbidden());
+		createUser(victim, "ghost-" + uid() + "@test.dev", "Ghost", Role.ADMIN).andExpect(status().isForbidden());
+		put(victim, "/api/sla-policies/P4", Map.of("responseMinutes", 30, "resolutionMinutes", 600)).andExpect(status().isForbidden());
+
+		assertThat(jdbc.queryForObject("select role from users where id = ?", String.class, victim.id())).isEqualTo("AGENT");
+		assertThat(jdbc.queryForObject("select role from users where id = ?", String.class, other.id())).isEqualTo("ADMIN");
+	}
+
+	@Test
+	void userCreationLimitsThePasswordToSeventyTwoUtf8Bytes() throws Exception {
+		Actor admin = newActor(Role.ADMIN);
+		post(admin, "/api/users", Map.of("email", "bytes-" + uid() + "@test.dev", "password", "é".repeat(40),
+				"fullName", "Bytes", "role", "AGENT"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+				.andExpect(jsonPath("$.errors[0].field").value("password"));
 	}
 
 	@Test

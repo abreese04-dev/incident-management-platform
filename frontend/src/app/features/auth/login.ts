@@ -8,7 +8,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthStore } from '../../core/auth/auth.store';
-import { messageOf } from '../../core/http/problem';
+import { TOO_MANY_ATTEMPTS_MESSAGE, isTooManyRequests, messageOf } from '../../core/http/problem';
 
 export const DEMO_PASSWORD = 'Demo123!';
 export const DEMO_ACCOUNTS = [
@@ -142,11 +142,13 @@ export class Login {
       },
       error: (err: unknown) => {
         this.loading.set(false);
-        this.error.set(
-          err instanceof HttpErrorResponse && err.status === 401
-            ? 'Invalid email or password.'
-            : messageOf(err, 'Could not sign in. Please try again.'),
-        );
+        if (isTooManyRequests(err)) {
+          this.error.set(TOO_MANY_ATTEMPTS_MESSAGE);
+        } else if (err instanceof HttpErrorResponse && err.status === 401) {
+          this.error.set('Invalid email or password.');
+        } else {
+          this.error.set(messageOf(err, 'Could not sign in. Please try again.'));
+        }
       },
     });
   }

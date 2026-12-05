@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.cache.Cache;
+import org.springframework.cache.interceptor.CacheErrorHandler;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -69,6 +70,32 @@ class CommitAwareCacheTest {
 
 		verify(target).putIfAbsent("k", "v");
 		verify(target, never()).put("k", "v");
+	}
+
+	@Test
+	void aRedisFailureAfterTheCommitIsHandledInsteadOfFailingTheCommittedRequest() {
+		RuntimeException down = new IllegalStateException("redis down");
+		org.mockito.Mockito.doThrow(down).when(target).putIfAbsent("k", "v");
+		org.mockito.Mockito.doThrow(down).when(target).evictIfPresent("k");
+		org.mockito.Mockito.doThrow(down).when(target).invalidate();
+		CacheErrorHandler handler = mock(CacheErrorHandler.class);
+		CommitAwareCache resilient = new CommitAwareCache(target, handler);
+
+		resilient.put("k", "v");
+		resilient.evict("k");
+		resilient.clear();
+		commit(); // must not throw
+
+		verify(handler).handleCachePutError(down, target, "k", "v");
+		verify(handler).handleCacheEvictError(down, target, "k");
+		verify(handler).handleCacheClearError(down, target);
+	}
+
+	@Test
+	void withoutAnErrorHandlerADeferredFailureStillPropagates() {
+		org.mockito.Mockito.doThrow(new IllegalStateException("redis down")).when(target).invalidate();
+		cache.clear();
+		org.assertj.core.api.Assertions.assertThatThrownBy(this::commit).isInstanceOf(IllegalStateException.class);
 	}
 
 	@Test

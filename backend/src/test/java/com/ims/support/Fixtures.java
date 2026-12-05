@@ -2,7 +2,12 @@ package com.ims.support;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+import com.ims.common.config.ImsProperties;
 
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -18,6 +23,19 @@ public final class Fixtures {
 	public static final Instant NOW = Instant.parse("2026-12-05T12:00:00Z");
 
 	private Fixtures() {
+	}
+
+	/** Properties for unit tests: 7d refresh TTL, 10s reuse grace, no cached TTL overrides, no protected demo accounts. */
+	public static ImsProperties props() {
+		return props(Duration.ofSeconds(10), List.of());
+	}
+
+	public static ImsProperties props(Duration refreshReuseGrace, List<String> protectedEmails) {
+		return new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15), false),
+				new ImsProperties.Auth(Duration.ofDays(7), false, refreshReuseGrace),
+				new ImsProperties.Cache(Duration.ofMinutes(10), Map.of()),
+				new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(List.of()),
+				new ImsProperties.Demo(protectedEmails), "test");
 	}
 
 	public static Clock clockAt(Instant instant) {

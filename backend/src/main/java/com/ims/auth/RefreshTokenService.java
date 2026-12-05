@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -24,7 +25,9 @@ import com.ims.user.UserRepository;
 /**
  * Opaque refresh tokens with rotation and reuse detection. Only the SHA-256 hash is persisted. Every login starts
  * a token family; each refresh retires the presented token and issues a successor in the same family. Presenting a
- * token that was already retired means it leaked (or a client raced itself), so the whole family is revoked.
+ * token that was already retired means it leaked, so the whole family is revoked. The exception is a token that was
+ * rotated only moments ago ({@code ims.auth.refresh-reuse-grace}): that is a client racing itself (two tabs, a reload
+ * during a refresh) and just gets a 401 without touching the family.
  */
 @Service
 public class RefreshTokenService {
@@ -66,7 +69,14 @@ public class RefreshTokenService {
 				.orElseThrow(() -> new UnauthenticatedException("Invalid refresh token."));
 
 		if (current.isRevoked()) {
-			int revoked = tokens.revokeFamily(current.getFamilyId(), now);
+			if (isWithinRotationGrace(current, now)) {
+				// Two requests raced one refresh (two tabs, or a reload before the first response was stored). The
+				// loser only gets a 401: its cookie is stale, but the legitimate family stays valid.
+				log.info("Refresh token of user {} presented again {} ms after its rotation; treated as a race, family {} kept",
+						current.getUserId(), Duration.between(current.getRevokedAt(), now).toMillis(), current.getFamilyId());
+				throw new UnauthenticatedException("Refresh token was already used.");
+			}
+			int revoked = tokens.revokeFamily(current.getFamilyId(), now, RevokeReason.REUSE);
 			log.warn("Refresh token reuse detected for user {}; revoked {} token(s) of family {}", current.getUserId(),
 					revoked, current.getFamilyId());
 			throw new UnauthenticatedException("Refresh token was already used.");
@@ -76,11 +86,11 @@ public class RefreshTokenService {
 		}
 		User user = users.findById(current.getUserId()).filter(User::isActive).orElse(null);
 		if (user == null) {
-			tokens.revokeFamily(current.getFamilyId(), now);
+			tokens.revokeFamily(current.getFamilyId(), now, RevokeReason.DEACTIVATED);
 			throw new UnauthenticatedException("Account is disabled.");
 		}
 
-		current.revoke(now);
+		current.revoke(now, RevokeReason.ROTATED);
 		return new Rotation(user, issue(current.getUserId(), current.getFamilyId()));
 	}
 
@@ -88,12 +98,19 @@ public class RefreshTokenService {
 	@Transactional
 	public void revokeFamilyOf(String rawToken) {
 		tokens.findByTokenHash(hash(rawToken))
-				.ifPresent(t -> tokens.revokeFamily(t.getFamilyId(), Instant.now(clock)));
+				.ifPresent(t -> tokens.revokeFamily(t.getFamilyId(), Instant.now(clock), RevokeReason.LOGOUT));
 	}
 
+	/** Used when an account is deactivated. */
 	@Transactional
 	public void revokeAllForUser(long userId) {
-		tokens.revokeAllForUser(userId, Instant.now(clock));
+		tokens.revokeAllForUser(userId, Instant.now(clock), RevokeReason.DEACTIVATED);
+	}
+
+	/** Only a token that was retired by a normal rotation, and only for a few seconds, counts as a benign race. */
+	private boolean isWithinRotationGrace(RefreshToken token, Instant now) {
+		return token.getRevokedReason() == RevokeReason.ROTATED
+				&& now.isBefore(token.getRevokedAt().plus(props.auth().refreshReuseGrace()));
 	}
 
 	private Issued issue(long userId, UUID family) {

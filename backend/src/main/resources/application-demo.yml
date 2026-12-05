@@ -1,0 +1,10 @@
+# Public demo: visitors must not be able to lock themselves or others out of the seeded accounts.
+ims:
+  demo:
+    protected-emails:
+      - admin@ims.dev
+      - alex.agent@ims.dev
+      - sam.agent@ims.dev
+      - jordan.agent@ims.dev
+      - riley@ims.dev
+      - morgan@ims.dev

@@ -41,9 +41,9 @@ class RealtimePublisherTest {
 	StringRedisTemplate redis = mock(StringRedisTemplate.class);
 	JsonMapper json = JsonMapper.builder().build();
 	RealtimePublisher publisher = new RealtimePublisher(redis, json,
-			new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15)),
-					new ImsProperties.Auth(Duration.ofDays(7), false), new ImsProperties.Cache(Duration.ofMinutes(10), Map.of()),
-					new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(List.of()), "node-7"));
+			new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15), false),
+					new ImsProperties.Auth(Duration.ofDays(7), false, Duration.ofSeconds(10)), new ImsProperties.Cache(Duration.ofMinutes(10), Map.of()),
+					new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(List.of()), new ImsProperties.Demo(List.of()), "node-7"));
 
 	private static IncidentDomainEvent event() {
 		var incident = Fixtures.incident(42, Fixtures.user(10, Role.REQUESTER), 3);

@@ -134,6 +134,25 @@ class AuthIT extends AbstractIntegrationTest {
 				.andExpect(jsonPath("$.errors[0].field").value("password"));
 	}
 
+	@Test
+	void passwordsAreLimitedInUtf8BytesNotCharacters() throws Exception {
+		// 40 two-byte characters = 80 bytes: far fewer than 72 characters, but more than BCrypt would read
+		String tooLong = "é".repeat(40);
+		postAnon("/api/auth/register", Map.of("email", "bytes-" + uid() + "@test.dev", "password", tooLong, "fullName", "B"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+				.andExpect(jsonPath("$.errors[0].field").value("password"));
+		postAnon("/api/auth/login", Map.of("email", "someone@test.dev", "password", tooLong))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+				.andExpect(jsonPath("$.errors[0].field").value("password"));
+
+		// exactly 72 bytes (36 x 2) is fine, and the full password is what gets hashed
+		String atLimit = "é".repeat(36);
+		postAnon("/api/auth/register", Map.of("email", "bytes-ok-" + uid() + "@test.dev", "password", atLimit, "fullName", "B"))
+				.andExpect(status().isCreated());
+	}
+
 	// ------------------------------------------------------------------ login
 
 	@Test
@@ -231,10 +250,78 @@ class AuthIT extends AbstractIntegrationTest {
 		String first = cookieValue(login(u.email(), PASSWORD));
 		String second = cookieValue(refreshWith(first).andExpect(status().isOk()));
 
-		// an attacker (or a stale tab) replays the already used token
+		// an attacker replays the already used token well after the grace period
+		expireRotationGrace(first);
 		refreshWith(first).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
 
 		// the legitimate successor is dead too: the user must log in again
+		refreshWith(second).andExpect(status().isUnauthorized());
+		assertThat(unrevokedInFamilyOf(first)).isZero();
+	}
+
+	/** Moves the rotation of a token far into the past, as if the reuse happened long after the refresh (the clock is real). */
+	private void expireRotationGrace(String raw) throws Exception {
+		jdbc.update("update refresh_tokens set revoked_at = now() - interval '1 minute' where token_hash = ?", sha256(raw));
+	}
+
+	private String revokedReason(String raw) throws Exception {
+		return jdbc.queryForObject("select revoked_reason from refresh_tokens where token_hash = ?", String.class, sha256(raw));
+	}
+
+	@Test
+	void aConcurrentRefreshWithTheJustRotatedTokenIs401ButDoesNotLogTheUserOut() throws Exception {
+		Actor u = newActor(Role.REQUESTER);
+		String first = cookieValue(login(u.email(), PASSWORD));
+		String second = cookieValue(refreshWith(first).andExpect(status().isOk()));
+		assertThat(revokedReason(first)).isEqualTo("ROTATED");
+
+		// the losing tab of the same refresh race (or a reload before the first response was stored)
+		refreshWith(first).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+		// the family is untouched: the winner's new token still works and rotates on
+		assertThat(unrevokedInFamilyOf(first)).isEqualTo(1);
+		String third = cookieValue(refreshWith(second).andExpect(status().isOk()));
+		assertThat(third).isNotIn(first, second);
+		// repeated losing attempts inside the grace period are all harmless
+		refreshWith(first).andExpect(status().isUnauthorized());
+		refreshWith(third).andExpect(status().isOk());
+	}
+
+	@Test
+	void reuseAfterTheGracePeriodRevokesTheFamilyAndRecordsWhy() throws Exception {
+		Actor u = newActor(Role.REQUESTER);
+		String first = cookieValue(login(u.email(), PASSWORD));
+		String second = cookieValue(refreshWith(first).andExpect(status().isOk()));
+		expireRotationGrace(first);
+
+		refreshWith(first).andExpect(status().isUnauthorized());
+
+		assertThat(revokedReason(first)).isEqualTo("ROTATED");
+		assertThat(revokedReason(second)).isEqualTo("REUSE");
+		refreshWith(second).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void aLoggedOutTokenGetsNoGraceAndLogoutIsRecorded() throws Exception {
+		Actor u = newActor(Role.REQUESTER);
+		String raw = cookieValue(login(u.email(), PASSWORD));
+		mvc.perform(MockMvcRequestBuilders.post("/api/auth/logout").cookie(new Cookie(REFRESH, raw))).andExpect(status().isNoContent());
+		assertThat(revokedReason(raw)).isEqualTo("LOGOUT");
+
+		// presented again right away: still rejected, and it is handled as reuse (no grace for a logout)
+		refreshWith(raw).andExpect(status().isUnauthorized());
+		assertThat(revokedReason(raw)).isEqualTo("LOGOUT");
+		assertThat(unrevokedInFamilyOf(raw)).isZero();
+	}
+
+	@Test
+	void aLogoutRightAfterARotationKillsTheFamilyEvenInsideTheGracePeriod() throws Exception {
+		Actor u = newActor(Role.REQUESTER);
+		String first = cookieValue(login(u.email(), PASSWORD));
+		String second = cookieValue(refreshWith(first).andExpect(status().isOk()));
+
+		mvc.perform(MockMvcRequestBuilders.post("/api/auth/logout").cookie(new Cookie(REFRESH, second))).andExpect(status().isNoContent());
+
 		refreshWith(second).andExpect(status().isUnauthorized());
 		assertThat(unrevokedInFamilyOf(first)).isZero();
 	}
@@ -245,6 +332,7 @@ class AuthIT extends AbstractIntegrationTest {
 		String laptop = cookieValue(login(u.email(), PASSWORD));
 		String phone = cookieValue(login(u.email(), PASSWORD));
 		String laptop2 = cookieValue(refreshWith(laptop).andExpect(status().isOk()));
+		expireRotationGrace(laptop);
 		refreshWith(laptop).andExpect(status().isUnauthorized()); // replay on the laptop family
 
 		refreshWith(laptop2).andExpect(status().isUnauthorized());

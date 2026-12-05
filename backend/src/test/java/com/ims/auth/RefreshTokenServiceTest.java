@@ -21,7 +21,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.ims.common.config.ImsProperties;
 import com.ims.common.error.ApiException;
 import com.ims.common.error.UnauthenticatedException;
 import com.ims.support.Fixtures;
@@ -33,6 +32,7 @@ import com.ims.user.UserRepository;
 class RefreshTokenServiceTest {
 
 	private static final Duration TTL = Duration.ofDays(7);
+	private static final Duration GRACE = Duration.ofSeconds(10);
 
 	@Mock
 	RefreshTokenRepository tokens;
@@ -44,16 +44,20 @@ class RefreshTokenServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		ImsProperties props = new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15)),
-				new ImsProperties.Auth(TTL, false), new ImsProperties.Cache(Duration.ofMinutes(10), java.util.Map.of()),
-				new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(java.util.List.of()), "test");
-		service = new RefreshTokenService(tokens, users, props, Fixtures.clockAt(NOW));
+		service = new RefreshTokenService(tokens, users, Fixtures.props(GRACE, java.util.List.of()), Fixtures.clockAt(NOW));
 	}
 
+	/** A token that was rotated 30 s ago (outside the 10 s grace period) when {@code revoked}. */
 	private RefreshToken stored(String raw, UUID family, boolean revoked, Duration expiresIn) {
+		return revoked
+				? stored(raw, family, RevokeReason.ROTATED, Duration.ofSeconds(30), expiresIn)
+				: stored(raw, family, null, null, expiresIn);
+	}
+
+	private RefreshToken stored(String raw, UUID family, RevokeReason reason, Duration revokedAgo, Duration expiresIn) {
 		RefreshToken t = new RefreshToken(5, RefreshTokenService.hash(raw), family, NOW.plus(expiresIn), NOW.minusSeconds(60));
-		if (revoked) {
-			t.revoke(NOW.minusSeconds(30));
+		if (reason != null) {
+			t.revoke(NOW.minus(revokedAgo), reason);
 		}
 		when(tokens.findByTokenHash(RefreshTokenService.hash(raw))).thenReturn(Optional.of(t));
 		return t;
@@ -87,13 +91,14 @@ class RefreshTokenServiceTest {
 
 		assertThat(old.isRevoked()).isTrue();
 		assertThat(old.getRevokedAt()).isEqualTo(NOW);
+		assertThat(old.getRevokedReason()).isEqualTo(RevokeReason.ROTATED);
 		assertThat(rotation.user()).isSameAs(user);
 		assertThat(rotation.issued().token()).isNotEqualTo("old-token");
 		ArgumentCaptor<RefreshToken> successor = ArgumentCaptor.forClass(RefreshToken.class);
 		verify(tokens).save(successor.capture());
 		assertThat(successor.getValue().getFamilyId()).isEqualTo(family);
 		assertThat(successor.getValue().isRevoked()).isFalse();
-		verify(tokens, never()).revokeFamily(any(), any());
+		verify(tokens, never()).revokeFamily(any(), any(), any());
 	}
 
 	@Test
@@ -112,8 +117,54 @@ class RefreshTokenServiceTest {
 				.isInstanceOf(UnauthenticatedException.class)
 				.hasMessageContaining("already used");
 
-		verify(tokens).revokeFamily(family, NOW);
+		verify(tokens).revokeFamily(family, NOW, RevokeReason.REUSE);
 		verify(tokens, never()).save(any());
+	}
+
+	@Test
+	void presentingATokenRotatedWithinTheGracePeriodIs401ButKeepsTheFamily() {
+		UUID family = UUID.randomUUID();
+		stored("raced", family, RevokeReason.ROTATED, Duration.ofSeconds(3), Duration.ofDays(1));
+
+		assertThatThrownBy(() -> service.rotate("raced")).isInstanceOf(UnauthenticatedException.class);
+
+		verify(tokens, never()).revokeFamily(any(), any(), any());
+		verify(tokens, never()).save(any());
+	}
+
+	@Test
+	void theGracePeriodEndsExactlyAtTheConfiguredDuration() {
+		UUID family = UUID.randomUUID();
+		stored("edge", family, RevokeReason.ROTATED, GRACE.minusMillis(1), Duration.ofDays(1));
+		assertThatThrownBy(() -> service.rotate("edge")).isInstanceOf(UnauthenticatedException.class);
+		verify(tokens, never()).revokeFamily(any(), any(), any());
+
+		UUID other = UUID.randomUUID();
+		stored("late", other, RevokeReason.ROTATED, GRACE, Duration.ofDays(1));
+		assertThatThrownBy(() -> service.rotate("late")).isInstanceOf(UnauthenticatedException.class);
+		verify(tokens).revokeFamily(other, NOW, RevokeReason.REUSE);
+	}
+
+	@Test
+	void aLoggedOutTokenGetsNoGraceEvenWhenPresentedImmediately() {
+		UUID family = UUID.randomUUID();
+		stored("out", family, RevokeReason.LOGOUT, Duration.ofSeconds(1), Duration.ofDays(1));
+
+		assertThatThrownBy(() -> service.rotate("out")).isInstanceOf(UnauthenticatedException.class);
+
+		verify(tokens).revokeFamily(family, NOW, RevokeReason.REUSE);
+	}
+
+	@Test
+	void aTokenRevokedBeforeTheReasonColumnExistedGetsNoGrace() {
+		UUID family = UUID.randomUUID();
+		RefreshToken legacy = new RefreshToken(5, RefreshTokenService.hash("legacy"), family, NOW.plusSeconds(3600), NOW.minusSeconds(60));
+		org.springframework.test.util.ReflectionTestUtils.setField(legacy, "revokedAt", NOW.minusSeconds(1));
+		when(tokens.findByTokenHash(RefreshTokenService.hash("legacy"))).thenReturn(Optional.of(legacy));
+
+		assertThatThrownBy(() -> service.rotate("legacy")).isInstanceOf(UnauthenticatedException.class);
+
+		verify(tokens).revokeFamily(family, NOW, RevokeReason.REUSE);
 	}
 
 	@Test
@@ -149,7 +200,7 @@ class RefreshTokenServiceTest {
 
 		assertThatThrownBy(() -> service.rotate("tok")).isInstanceOf(UnauthenticatedException.class);
 
-		verify(tokens).revokeFamily(eq(family), eq(NOW));
+		verify(tokens).revokeFamily(eq(family), eq(NOW), eq(RevokeReason.DEACTIVATED));
 		verify(tokens, never()).save(any());
 	}
 
@@ -158,7 +209,7 @@ class RefreshTokenServiceTest {
 		UUID family = UUID.randomUUID();
 		stored("known", family, false, Duration.ofDays(1));
 		service.revokeFamilyOf("known");
-		verify(tokens).revokeFamily(family, NOW);
+		verify(tokens).revokeFamily(family, NOW, RevokeReason.LOGOUT);
 
 		when(tokens.findByTokenHash(RefreshTokenService.hash("unknown"))).thenReturn(Optional.empty());
 		service.revokeFamilyOf("unknown"); // must not throw

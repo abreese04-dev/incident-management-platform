@@ -10,6 +10,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -30,6 +31,16 @@ public interface IncidentRepository extends JpaRepository<Incident, Long>, JpaSp
 			  and (i.resolutionDueAt < :now or (i.firstResponseAt is null and i.responseDueAt < :now))
 			order by i.resolutionDueAt asc, i.id asc""")
 	List<Incident> findSlaBreachCandidates(@Param("now") Instant now, Pageable limit);
+
+	/**
+	 * Records the first response without touching {@code version}: a bulk update bypasses the entity's optimistic lock,
+	 * so a staff comment can never fail with STALE_VERSION because somebody else edited the incident meanwhile. The
+	 * {@code is null} condition makes it a compare-and-set (exactly one caller wins: returns 1). Pending changes are
+	 * flushed first; the caller must refresh a managed copy of the incident afterwards.
+	 */
+	@Modifying(flushAutomatically = true)
+	@Query("update Incident i set i.firstResponseAt = :now, i.updatedAt = :now where i.id = :id and i.firstResponseAt is null")
+	int markFirstResponse(@Param("id") long id, @Param("now") Instant now);
 
 	/**
 	 * Transaction-scoped advisory lock: true for exactly one transaction at a time across all instances; it is

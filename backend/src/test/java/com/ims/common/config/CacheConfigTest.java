@@ -23,10 +23,10 @@ class CacheConfigTest {
 			.withConfiguration(AutoConfigurations.of(CacheAutoConfiguration.class))
 			.withUserConfiguration(CacheConfig.class)
 			.withBean(RedisConnectionFactory.class, () -> mock(RedisConnectionFactory.class))
-			.withBean(ImsProperties.class, () -> new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15)),
-					new ImsProperties.Auth(Duration.ofDays(7), false),
+			.withBean(ImsProperties.class, () -> new ImsProperties(new ImsProperties.Jwt("x".repeat(32), Duration.ofMinutes(15), false),
+					new ImsProperties.Auth(Duration.ofDays(7), false, Duration.ofSeconds(10)),
 					new ImsProperties.Cache(Duration.ofMinutes(10), Map.of("analytics", Duration.ofSeconds(30))),
-					new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(List.of()), "test"));
+					new ImsProperties.Sla(false, Duration.ofSeconds(60)), new ImsProperties.Websocket(List.of()), new ImsProperties.Demo(List.of()), "test"));
 
 	@Test
 	void usesRedisByDefault() {

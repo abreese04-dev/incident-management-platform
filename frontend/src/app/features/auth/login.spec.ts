@@ -64,6 +64,17 @@ describe('Login', () => {
     expect(el().querySelector('[data-testid="login-error"]')?.textContent).toContain('Invalid email or password');
     expect(input('login-submit').disabled).toBe(false);
   });
+
+  it('explains rate limiting (HTTP 429) instead of showing a generic error', () => {
+    auth.login.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429 })));
+    click('demo-agent');
+    click('login-submit');
+
+    const text = el().querySelector('[data-testid="login-error"]')?.textContent;
+    expect(text).toContain('Too many attempts. Please wait a minute and try again.');
+    expect(text).not.toContain('Could not sign in');
+    expect(input('login-submit').disabled).toBe(false);
+  });
 });
 
 describe('safeReturnUrl', () => {
