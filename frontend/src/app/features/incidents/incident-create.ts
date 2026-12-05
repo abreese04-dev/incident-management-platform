@@ -144,7 +144,10 @@ export class IncidentCreate {
   protected submit(): void {
     const raw = this.form.getRawValue();
     // Blank-only text must fail like the server's "must not be blank".
-    if (raw.title.trim().length < TITLE_MIN) this.form.controls.title.setErrors({ minlength: true });
+    // An empty title is "required"; a short non-blank one is "too short".
+    const title = raw.title.trim();
+    if (!title) this.form.controls.title.setErrors({ required: true });
+    else if (title.length < TITLE_MIN) this.form.controls.title.setErrors({ minlength: true });
     if (!raw.description.trim()) this.form.controls.description.setErrors({ required: true });
     if (this.form.invalid) {
       this.form.markAllAsTouched();

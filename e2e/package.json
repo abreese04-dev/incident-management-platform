@@ -1,0 +1,16 @@
+{
+  "name": "ims-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright end-to-end tests for the IMS docker compose stack",
+  "scripts": {
+    "test": "playwright test",
+    "screenshots": "playwright test --project=screenshots",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}
