@@ -10,11 +10,10 @@ import { USERS } from '../support/users';
  * instance than the one that handled the mutation. The push only arrives if the domain event goes through
  * Redis pub/sub and each instance relays it to its own sessions.
  *
- * Disabled until the M3 real-time backend lands: remove the `test.fixme` line in each test to enable it.
+ * Requires the M3 real-time backend (STOMP over /ws + Redis fan-out).
  */
 test.describe('Real-time updates', () => {
   test('a requester sees their incident resolved without reloading', async ({ openSession }) => {
-    test.fixme(true, 'requires M3 realtime backend');
 
     const incident = await createIncident('riley', { title: uniqueTitle('E2E realtime resolve') });
     const requester = await openSession('riley', { goto: `/incidents/${incident.id}` });
@@ -43,7 +42,6 @@ test.describe('Real-time updates', () => {
   test("assigning an incident to another agent increments that agent's notification badge live", async ({
     openSession,
   }) => {
-    test.fixme(true, 'requires M3 realtime backend');
 
     const incident = await createIncident('riley', { title: uniqueTitle('E2E realtime assign') });
 
