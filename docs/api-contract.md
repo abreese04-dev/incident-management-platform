@@ -100,7 +100,7 @@ SlaPolicyDto    { priority: Priority; responseMinutes: number; resolutionMinutes
 | Method | Path | Who | Body / params | Response |
 |---|---|---|---|---|
 | POST | `/api/incidents` | any | `{title (3-200), description (1-10000), priority, category}` | 201 `IncidentDto` |
-| GET | `/api/incidents` | any | `q, status (repeatable), priority (repeatable), category, assigneeId, reporterId, unassigned=true, breached=true, mine=true, page, size, sort` | 200 `Page<IncidentSummary>` |
+| GET | `/api/incidents` | any | `q, status (repeatable), priority (repeatable), category, assigneeId, reporterId, unassigned=true, breached=true, mine=true (staff: assigned to caller), page, size, sort` | 200 `Page<IncidentSummary>` |
 | GET | `/api/incidents/{id}` | any* | | 200 `IncidentDto` |
 | PATCH | `/api/incidents/{id}` | staff | `{version, title?, description?, priority?, category?}` | 200 `IncidentDto` |
 | POST | `/api/incidents/{id}/assign` | staff | `{version, assigneeId: number \| null}` | 200 `IncidentDto` |
