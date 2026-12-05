@@ -132,6 +132,9 @@ public class IncidentService {
 	public IncidentDto update(long id, UpdateIncidentRequest req, CurrentUser actor) {
 		Incident incident = requireVisible(id, actor);
 		checkVersion(incident, req.version());
+		if (req.priority() != null && req.priority() != incident.getPriority()) {
+			requireSlaStillRunning(incident, "change the priority of");
+		}
 		Instant now = Instant.now(clock);
 
 		Map<String, Object> changes = new LinkedHashMap<>();
@@ -249,6 +252,7 @@ public class IncidentService {
 	public IncidentDto escalate(long id, EscalateRequest req, CurrentUser actor) {
 		Incident incident = requireVisible(id, actor);
 		checkVersion(incident, req.version());
+		requireSlaStillRunning(incident, "escalate");
 		Instant now = Instant.now(clock);
 
 		Priority before = incident.getPriority();
@@ -272,6 +276,17 @@ public class IncidentService {
 	/** First response = the first public reply (comment or pick-up) by staff other than the reporter. */
 	public static boolean isResponder(Incident incident, CurrentUser actor) {
 		return actor.isStaff() && !Objects.equals(incident.getReporterId(), actor.id());
+	}
+
+	/**
+	 * A priority change recalculates the due dates, which decides whether a resolved incident met its SLA. After
+	 * resolution that outcome must not be rewritable (a breach could be erased by relaxing the priority), so priority
+	 * changes and escalation are refused for RESOLVED and CLOSED incidents (a resolved one can be reopened first).
+	 */
+	private static void requireSlaStillRunning(Incident incident, String action) {
+		if (incident.getStatus().isDone()) {
+			throw new BusinessRuleException("Cannot " + action + " a " + incident.getStatus() + " incident: its SLA outcome is already decided.");
+		}
 	}
 
 	private void checkVersion(Incident incident, long clientVersion) {

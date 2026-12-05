@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.ims.audit.AuditAction;
 import com.ims.audit.AuditEntityType;
 import com.ims.audit.AuditService;
+import com.ims.auth.ActorGuard;
 import com.ims.auth.CurrentUser;
 import com.ims.common.error.BusinessRuleException;
 import com.ims.common.error.NotFoundException;
@@ -30,11 +31,13 @@ public class SlaPolicyService {
 	private final SlaPolicyRepository repository;
 	private final AuditService audit;
 	private final Clock clock;
+	private final ActorGuard actorGuard;
 
-	public SlaPolicyService(SlaPolicyRepository repository, AuditService audit, Clock clock) {
+	public SlaPolicyService(SlaPolicyRepository repository, AuditService audit, Clock clock, ActorGuard actorGuard) {
 		this.repository = repository;
 		this.audit = audit;
 		this.clock = clock;
+		this.actorGuard = actorGuard;
 	}
 
 	/** Read on every incident create/priority change, changed almost never: cached in Redis. */
@@ -51,6 +54,7 @@ public class SlaPolicyService {
 	@CacheEvict(cacheNames = CACHE, allEntries = true)
 	@Transactional
 	public SlaPolicyDto update(Priority priority, UpdateSlaPolicyRequest req, CurrentUser actor) {
+		actorGuard.requireActiveAdmin(actor);
 		if (req.resolutionMinutes() < req.responseMinutes()) {
 			throw new BusinessRuleException("resolutionMinutes must be greater than or equal to responseMinutes.");
 		}

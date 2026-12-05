@@ -20,8 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import com.ims.audit.AuditAction;
 import com.ims.audit.AuditEntityType;
 import com.ims.audit.AuditService;
+import com.ims.auth.ActorGuard;
 import com.ims.auth.CurrentUser;
 import com.ims.auth.RefreshTokenService;
+import com.ims.common.config.ImsProperties;
 import com.ims.common.error.BusinessRuleException;
 import com.ims.common.error.ConflictException;
 import com.ims.common.error.NotFoundException;
@@ -30,6 +32,7 @@ import com.ims.common.web.SortSupport;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
 
 @Service
 public class UserService {
@@ -41,14 +44,19 @@ public class UserService {
 	private final AuditService audit;
 	private final RefreshTokenService refreshTokens;
 	private final Clock clock;
+	private final ActorGuard actorGuard;
+	private final Set<String> protectedEmails;
 
 	public UserService(UserRepository users, PasswordEncoder encoder, AuditService audit,
-			RefreshTokenService refreshTokens, Clock clock) {
+			RefreshTokenService refreshTokens, Clock clock, ActorGuard actorGuard, ImsProperties props) {
 		this.users = users;
 		this.encoder = encoder;
 		this.audit = audit;
 		this.refreshTokens = refreshTokens;
 		this.clock = clock;
+		this.actorGuard = actorGuard;
+		this.protectedEmails = props.demo().protectedEmails().stream().map(e -> e.trim().toLowerCase(Locale.ROOT))
+				.collect(java.util.stream.Collectors.toUnmodifiableSet());
 	}
 
 	@Transactional(readOnly = true)
@@ -95,6 +103,7 @@ public class UserService {
 
 	@Transactional
 	public UserDto create(CreateUserRequest req, CurrentUser actor) {
+		actorGuard.requireActiveAdmin(actor);
 		User user = persistNew(req.email(), req.password(), req.fullName(), req.role());
 		audit.record(actor.id(), AuditAction.USER_CREATED, AuditEntityType.USER, user.getId(),
 				Map.of("email", user.getEmail(), "role", user.getRole().name()));
@@ -103,13 +112,17 @@ public class UserService {
 
 	@Transactional
 	public UserDto update(long id, UpdateUserRequest req, CurrentUser actor) {
+		// the token's role can be 15 minutes old: a deactivated or demoted admin must not keep (or restore) privileges
+		actorGuard.requireActiveAdmin(actor);
 		User user = users.findById(id).orElseThrow(() -> NotFoundException.of("User", id));
-		boolean self = user.getId().equals(actor.id());
-		if (self && req.role() != null && req.role() != Role.ADMIN) {
-			throw new BusinessRuleException("You cannot change your own role.");
+		if (protectedEmails.contains(user.getEmail().toLowerCase(Locale.ROOT))) {
+			throw new BusinessRuleException("Demo accounts cannot be modified.");
 		}
-		if (self && Boolean.FALSE.equals(req.active())) {
-			throw new BusinessRuleException("You cannot deactivate your own account.");
+		// Any self-change of role or active flag is refused (not only demotion or deactivation), so a user can never
+		// grant themselves anything either. Only the display name may be edited on one's own account.
+		boolean self = user.getId().equals(actor.id());
+		if (self && (req.role() != null || req.active() != null)) {
+			throw new BusinessRuleException("You cannot change your own role or active status.");
 		}
 
 		Map<String, Object> changes = new LinkedHashMap<>();

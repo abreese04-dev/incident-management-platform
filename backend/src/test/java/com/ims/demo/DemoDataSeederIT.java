@@ -151,6 +151,34 @@ class DemoDataSeederIT {
 				.andExpect(jsonPath("$.totalElements").isNumber());
 	}
 
+	private String login(String email) throws Exception {
+		return json.readTree(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(Map.of("email", email, "password", "Demo123!")))).andReturn().getResponse()
+				.getContentAsString()).get("accessToken").asString();
+	}
+
+	private org.springframework.test.web.servlet.ResultActions patchUser(String token, long id, String body) throws Exception {
+		return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/users/" + id)
+				.header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	@Test
+	void theSeededAccountsAreProtectedFromModificationInTheDemoProfile() throws Exception {
+		String admin = login("admin@ims.dev");
+		for (String email : List.of("admin@ims.dev", "alex.agent@ims.dev", "sam.agent@ims.dev", "jordan.agent@ims.dev",
+				"riley@ims.dev", "morgan@ims.dev")) {
+			long id = jdbc.queryForObject("select id from users where email = ?", Long.class, email);
+			patchUser(admin, id, "{\"fullName\":\"Defaced\"}").andExpect(status().isUnprocessableContent())
+					.andExpect(jsonPath("$.code").value("BUSINESS_RULE"))
+					.andExpect(jsonPath("$.detail").value("Demo accounts cannot be modified."));
+			patchUser(admin, id, "{\"active\":false}").andExpect(status().isUnprocessableContent());
+			patchUser(admin, id, "{\"role\":\"REQUESTER\"}").andExpect(status().isUnprocessableContent());
+		}
+		assertThat(count("select count(*) from users where full_name = 'Defaced' or not active")).isZero();
+		assertThat(count("select count(*) from users where email = 'admin@ims.dev' and role = 'ADMIN'")).isEqualTo(1);
+	}
+
+
 	@Test
 	void seedingTwiceDoesNothing() {
 		int incidents = count("select count(*) from incidents");

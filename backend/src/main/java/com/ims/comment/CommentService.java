@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.persistence.EntityManager;
+
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,9 +37,11 @@ public class CommentService {
 	private final AuditService audit;
 	private final ApplicationEventPublisher events;
 	private final Clock clock;
+	private final EntityManager entityManager;
 
 	public CommentService(CommentRepository comments, IncidentRepository incidents, IncidentService incidentService,
-			UserRepository users, AuditService audit, ApplicationEventPublisher events, Clock clock) {
+			UserRepository users, AuditService audit, ApplicationEventPublisher events, Clock clock,
+			EntityManager entityManager) {
 		this.comments = comments;
 		this.incidents = incidents;
 		this.incidentService = incidentService;
@@ -45,6 +49,7 @@ public class CommentService {
 		this.audit = audit;
 		this.events = events;
 		this.clock = clock;
+		this.entityManager = entityManager;
 	}
 
 	@Transactional(readOnly = true)
@@ -69,9 +74,12 @@ public class CommentService {
 		boolean firstResponse = !req.internal() && incident.getFirstResponseAt() == null
 				&& IncidentService.isResponder(incident, actor);
 		if (firstResponse) {
-			incident.setFirstResponseAt(now);
-			incident.touch(now);
-			incidents.saveAndFlush(incident); // bumps the version: clients holding the old one must reload
+			// Conditional bulk update that does NOT bump the version (tradeoff: other clients holding the incident keep
+			// a valid version although first_response_at changed under them; they see it on their next load or push).
+			// In exchange, posting a comment can never fail with STALE_VERSION. Refreshing the managed entity makes sure
+			// the stale in-memory value (null) is never written back by a later flush.
+			firstResponse = incidents.markFirstResponse(incidentId, now) == 1;
+			entityManager.refresh(incident);
 		}
 
 		Map<String, Object> details = new LinkedHashMap<>();

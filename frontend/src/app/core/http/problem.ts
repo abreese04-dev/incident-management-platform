@@ -24,6 +24,13 @@ export function messageOf(err: unknown, fallback = 'Something went wrong. Please
   return fallback;
 }
 
+/** Shown instead of a generic error when sign-in or registration is rate limited (HTTP 429). */
+export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Please wait a minute and try again.';
+
+export function isTooManyRequests(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && err.status === 429;
+}
+
 export function isStaleVersion(err: unknown): boolean {
   return err instanceof HttpErrorResponse && err.status === 409 && problemOf(err)?.code === 'STALE_VERSION';
 }

@@ -1,0 +1,4 @@
+# Loaded for every test context (in addition to the main application.yml): the main config has no JWT secret.
+ims:
+  jwt:
+    secret: test-jwt-secret-for-integration-tests-0123456789abcdef

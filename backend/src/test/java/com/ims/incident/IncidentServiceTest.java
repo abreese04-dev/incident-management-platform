@@ -295,6 +295,18 @@ class IncidentServiceTest {
 					.isInstanceOf(ConflictException.class);
 			assertThat(incident.getEscalationLevel()).isZero();
 		}
+
+		@Test
+		void resolvedAndClosedIncidentsCannotBeEscalated() {
+			for (Status done : List.of(Status.RESOLVED, Status.CLOSED)) {
+				incident.setStatus(done);
+				assertThatThrownBy(() -> service.escalate(INCIDENT_ID, new EscalateRequest(VERSION, "too late"), staff))
+						.isInstanceOf(BusinessRuleException.class);
+			}
+			assertThat(incident.getPriority()).isEqualTo(Priority.P3);
+			assertThat(incident.getEscalationLevel()).isZero();
+			verifyNoInteractions(audit, events);
+		}
 	}
 
 	@Nested
@@ -311,6 +323,24 @@ class IncidentServiceTest {
 			verify(audit).record(eq(20L), eq(AuditAction.INCIDENT_UPDATED), eq(AuditEntityType.INCIDENT), eq(INCIDENT_ID),
 					details.capture());
 			assertThat(details.getValue().get("changes")).isEqualTo(Map.of("priority", List.of("P3", "P1")));
+		}
+
+		@Test
+		void priorityOfAResolvedOrClosedIncidentCannotBeChangedButTheTextCan() {
+			for (Status done : List.of(Status.RESOLVED, Status.CLOSED)) {
+				incident.setStatus(done);
+				assertThatThrownBy(() -> service.update(INCIDENT_ID,
+						new UpdateIncidentRequest(VERSION, null, null, Priority.P4, null), staff))
+						.isInstanceOf(BusinessRuleException.class);
+				assertThat(incident.getPriority()).isEqualTo(Priority.P3);
+			}
+			verifyNoInteractions(audit, events);
+
+			// title, description and category stay editable, and echoing the current priority is not a change
+			IncidentDto dto = service.update(INCIDENT_ID,
+					new UpdateIncidentRequest(VERSION, "Better title", null, Priority.P3, Category.NETWORK), staff);
+			assertThat(dto.title()).isEqualTo("Better title");
+			assertThat(dto.priority()).isEqualTo(Priority.P3);
 		}
 
 		@Test

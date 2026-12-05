@@ -59,12 +59,17 @@ springdoc:
 
 ims:
   jwt:
-    # Dev-only default (>= 32 bytes). A WARN is logged when it is in use; always set IMS_JWT_SECRET elsewhere.
-    secret: ${IMS_JWT_SECRET:dev-only-insecure-jwt-secret-change-me-0123456789}
+    # No built-in default on purpose: startup fails unless IMS_JWT_SECRET (>= 32 bytes, not a placeholder) is set.
+    # The dev profile (application-dev.yml) and the test config supply their own.
+    secret: ${IMS_JWT_SECRET:}
+    # Only for the local docker compose stack, whose placeholder secret contains "change-me". Never set in production.
+    allow-insecure-secret: ${IMS_JWT_ALLOW_INSECURE_SECRET:false}
     access-ttl: 15m
   auth:
     refresh-ttl: 7d
     cookie-secure: ${IMS_COOKIE_SECURE:false}
+    # a token rotated less than this long ago answers 401 without revoking its family (two tabs racing one refresh)
+    refresh-reuse-grace: 10s
   cache:
     default-ttl: 10m
     ttls:

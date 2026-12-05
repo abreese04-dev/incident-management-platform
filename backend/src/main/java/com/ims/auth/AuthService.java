@@ -56,7 +56,12 @@ public class AuthService {
 		return UserDto.from(user);
 	}
 
-	@Transactional
+	/**
+	 * Deliberately not {@code @Transactional}: a BCrypt comparison takes ~100 ms of pure CPU and must not pin a
+	 * database connection (a burst of logins would drain the pool). The user lookup and the token issuance each run in
+	 * their own short transaction (the repository call and {@link RefreshTokenService#startFamily}). The entity is
+	 * only read afterwards, and has no lazy associations.
+	 */
 	public Session login(LoginRequest req) {
 		User user = users.findByEmail(req.email()).orElse(null);
 		// Always run one BCrypt comparison so response time does not reveal whether the email exists.

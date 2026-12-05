@@ -8,7 +8,13 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router, RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
-import { applyServerErrors, messageOf, problemOf } from '../../core/http/problem';
+import {
+  TOO_MANY_ATTEMPTS_MESSAGE,
+  applyServerErrors,
+  isTooManyRequests,
+  messageOf,
+  problemOf,
+} from '../../core/http/problem';
 
 @Component({
   selector: 'app-register',
@@ -113,7 +119,9 @@ export class Register {
         error: (err: unknown) => {
           this.loading.set(false);
           const code = problemOf(err)?.code;
-          if (code === 'EMAIL_TAKEN') {
+          if (isTooManyRequests(err)) {
+            this.error.set(TOO_MANY_ATTEMPTS_MESSAGE);
+          } else if (code === 'EMAIL_TAKEN') {
             this.form.controls.email.setErrors({ server: 'An account with this email already exists' });
           } else if (code === 'VALIDATION_FAILED') {
             const rest = applyServerErrors(this.form, err);

@@ -71,11 +71,11 @@ class IncidentLifecycleIT extends AbstractIntegrationTest {
 		assertThat(assigned.get("assignee").get("id").asLong()).isEqualTo(agent.id());
 		assertThat(assigned.get("version").asLong()).isEqualTo(1);
 
-		// first public staff comment = first response (and bumps the version)
+		// first public staff comment = first response; it does NOT bump the version (conditional bulk update)
 		post(agent, base(created) + "/comments", Map.of("body", "Looking into it", "internal", false)).andExpect(status().isCreated());
 		JsonNode afterComment = getIncident(agent, id);
 		assertThat(afterComment.get("firstResponseAt").isNull()).isFalse();
-		assertThat(afterComment.get("version").asLong()).isEqualTo(2);
+		assertThat(afterComment.get("version").asLong()).isEqualTo(1);
 
 		// work it
 		JsonNode inProgress = transition(agent, afterComment, "IN_PROGRESS", null);
@@ -317,6 +317,85 @@ class IncidentLifecycleIT extends AbstractIntegrationTest {
 		assertThat(audit.get("details").get("changes").get("priority").get(0).asString()).isEqualTo("P4");
 		assertThat(audit.get("details").get("changes").get("priority").get(1).asString()).isEqualTo("P1");
 		assertThat(audit.get("details").get("changes").has("title")).isTrue();
+	}
+
+	@Test
+	void theSlaOutcomeOfAResolvedOrClosedIncidentCannotBeRewrittenByPriorityOrEscalation() throws Exception {
+		Actor agent = newActor(Role.AGENT);
+		Actor requester = newActor(Role.REQUESTER);
+		JsonNode incident = createIncident(requester, "Late " + uid(), Priority.P3, Category.OTHER);
+		JsonNode assigned = assign(agent, incident, agent);
+		JsonNode resolved = transition(agent, transition(agent, assigned, "IN_PROGRESS", null), "RESOLVED", "Fixed");
+		Instant due = instant(resolved.get("resolutionDueAt"));
+		assertPriorityAndEscalationAreLocked(agent, resolved);
+
+		// a resolved incident can be reopened, and then both operations are legal again (separate incident)
+		JsonNode other = transition(agent, transition(agent, assign(agent, createIncident(requester), agent), "IN_PROGRESS", null),
+				"RESOLVED", "Fixed");
+		assertPriorityAndEscalationAreLocked(agent, other);
+		JsonNode reopened = transition(agent, other, "IN_PROGRESS", null);
+		post(agent, base(reopened) + "/escalate", Map.of("version", reopened.get("version").asLong(), "reason", "again"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.priority").value("P2"));
+
+		JsonNode closed = transition(requester, resolved, "CLOSED", null);
+		assertPriorityAndEscalationAreLocked(agent, closed);
+		JsonNode unchanged = getIncident(agent, closed.get("id").asLong());
+		assertThat(unchanged.get("priority").asString()).isEqualTo("P3");
+		assertThat(unchanged.get("escalationLevel").asInt()).isZero();
+		assertThat(instant(unchanged.get("resolutionDueAt"))).isEqualTo(due);
+		assertThat(auditCount("INCIDENT_ESCALATED", closed.get("id").asLong())).isZero();
+
+		// title, description and category stay editable (and echoing the current priority is not a change)
+		patch(agent, base(unchanged), Map.of("version", unchanged.get("version").asLong(), "title", "Renamed after close",
+				"category", "NETWORK", "priority", "P3"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Renamed after close"))
+				.andExpect(jsonPath("$.priority").value("P3"));
+	}
+
+	private void assertPriorityAndEscalationAreLocked(Actor agent, JsonNode incident) throws Exception {
+		long version = incident.get("version").asLong();
+		patch(agent, base(incident), Map.of("version", version, "priority", "P4"))
+				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("BUSINESS_RULE"));
+		post(agent, base(incident) + "/escalate", Map.of("version", version, "reason", "rewrite history"))
+				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("BUSINESS_RULE"));
+	}
+
+	@Test
+	void postingTheFirstResponseNeverBumpsTheVersionSoAConcurrentEditorIsNotLockedOut() throws Exception {
+		Actor requester = newActor(Role.REQUESTER);
+		Actor agent = newActor(Role.AGENT);
+		Actor otherAgent = newActor(Role.AGENT);
+		JsonNode incident = createIncident(requester); // version 0, which both agents have on screen
+		long id = incident.get("id").asLong();
+
+		post(agent, base(incident) + "/comments", Map.of("body", "We are on it", "internal", false)).andExpect(status().isCreated());
+
+		JsonNode after = getIncident(agent, id);
+		assertThat(after.get("firstResponseAt").isNull()).isFalse();
+		assertThat(after.get("version").asLong()).isZero();
+		assertThat(jdbc.queryForObject("select version from incidents where id = ?", Long.class, id)).isZero();
+		// the other agent still holds version 0: before this change the comment had bumped it, so this was a 409
+		patch(otherAgent, base(incident), Map.of("version", 0, "title", "Edited by the other agent"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+		// and the first response survived that later write (the entity write must not overwrite it with null)
+		assertThat(getIncident(agent, id).get("firstResponseAt")).isEqualTo(after.get("firstResponseAt"));
+	}
+
+	@Test
+	void aCommentNeverFailsWithStaleVersionWhenTheIncidentWasEditedMeanwhile() throws Exception {
+		Actor requester = newActor(Role.REQUESTER);
+		Actor agent = newActor(Role.AGENT);
+		JsonNode incident = createIncident(requester);
+		long id = incident.get("id").asLong();
+		// someone else edits the incident between the agent's page load and the comment
+		patch(agent, base(incident), Map.of("version", 0, "title", "Edited first")).andExpect(status().isOk());
+
+		post(agent, base(incident) + "/comments", Map.of("body", "Replying", "internal", false)).andExpect(status().isCreated());
+
+		JsonNode after = getIncident(agent, id);
+		assertThat(after.get("firstResponseAt").isNull()).isFalse();
+		assertThat(after.get("title").asString()).isEqualTo("Edited first");
+		assertThat(after.get("version").asLong()).isEqualTo(1);
 	}
 
 	@Test
