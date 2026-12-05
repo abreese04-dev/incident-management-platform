@@ -1,0 +1,88 @@
+# Production stack for the single-host AWS deployment (option A). Images come from GHCR,
+# pinned to the commit SHA that passed CI. Values come from /opt/ims/.env written by deploy.sh.
+name: ims
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }   # bounded logs on a small disk
+
+x-api: &api
+  image: ${IMAGE_PREFIX:?}/backend:${IMAGE_TAG:?}
+  restart: unless-stopped
+  logging: *logging
+  mem_limit: 512m
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  environment: &api-env
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ims
+    SPRING_DATASOURCE_USERNAME: ims
+    SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?}
+    SPRING_DATA_REDIS_HOST: redis
+    IMS_JWT_SECRET: ${IMS_JWT_SECRET:?}
+    IMS_AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 384m
+    environment:
+      POSTGRES_DB: ims
+      POSTGRES_USER: ims
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ims -d ims"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api-1:
+    <<: *api
+    environment:
+      <<: *api-env
+      SPRING_PROFILES_ACTIVE: demo   # public demo: seeds demo accounts + data on an empty database
+      IMS_INSTANCE_ID: api-1
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api-env
+      IMS_INSTANCE_ID: api-2
+    depends_on:
+      api-1: { condition: service_healthy }
+
+  web:
+    image: ${IMAGE_PREFIX:?}/frontend:${IMAGE_TAG:?}
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      api-1: { condition: service_healthy }
+      api-2: { condition: service_healthy }
+
+  # TLS termination. SITE_ADDRESS is a domain (automatic Let's Encrypt certificate) or ":80" (plain HTTP).
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    command: ["caddy", "reverse-proxy", "--from", "${SITE_ADDRESS:-:80}", "--to", "web:80"]
+    ports: ["80:80", "443:443"]
+    volumes: [caddy_data:/data]
+    depends_on: [web]
+
+volumes:
+  pgdata:
+  caddy_data:

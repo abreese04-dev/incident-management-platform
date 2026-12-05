@@ -1,0 +1,20 @@
+#!/bin/bash
+# First-boot provisioning for the IMS host (Amazon Linux 2023). The app itself is installed
+# and updated by infra/aws/deploy.sh, which GitHub Actions runs through SSM Run Command.
+set -euxo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL "https://github.com/docker/compose/releases/download/${compose_version}/docker-compose-linux-x86_64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# 2 GiB swap: headroom for two JVMs on a 2 GiB instance.
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+fi
+
+mkdir -p /opt/ims

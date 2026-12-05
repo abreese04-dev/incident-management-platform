@@ -30,3 +30,11 @@ e2e/blob-report/
 
 # Benchmark raw output (markdown summaries are committed)
 scripts/benchmark/results/*.json
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+tf.plan

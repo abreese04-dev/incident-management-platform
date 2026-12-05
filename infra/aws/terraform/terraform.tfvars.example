@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (git-ignored) and adjust.
+region        = "us-east-1"
+instance_type = "t3.small"
+github_repo   = "abreese04-dev/incident-management-platform"
+# domain_name = "ims.example.com"   # optional: enables HTTPS via Caddy + Let's Encrypt
+# create_github_oidc_provider = false  # if your account already has the GitHub OIDC provider
