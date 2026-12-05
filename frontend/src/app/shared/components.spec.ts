@@ -66,7 +66,7 @@ describe('SlaChip', () => {
     fixture.componentRef.setInput('state', 'BREACHED');
     fixture.componentRef.setInput('dueAt', new Date(Date.now() - 125 * 60_000 - 30_000).toISOString());
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toMatch(/Breached\s*overdue by 2h 5m/);
+    expect(fixture.nativeElement.textContent).toMatch(/Breached\s*2h 5m over/);
   });
 
   it('hides the countdown once the incident is final or the SLA was met', () => {

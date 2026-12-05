@@ -30,15 +30,22 @@
       @if (actions().length > 0 || canEscalate()) {
         <div class="actions" role="group" aria-label="Incident actions">
           @for (a of actions(); track a.target) {
-            <button
-              mat-flat-button
-              type="button"
-              [disabled]="busy()"
-              (click)="transition(a)"
-              [attr.data-testid]="'action-' + a.target"
-            >
-              <mat-icon aria-hidden="true">{{ a.icon }}</mat-icon> {{ a.label }}
-            </button>
+            @if (a.variant === 'primary') {
+              <button mat-flat-button type="button" [disabled]="busy()" (click)="transition(a)" [attr.data-testid]="'action-' + a.target">
+                <mat-icon aria-hidden="true">{{ a.icon }}</mat-icon> {{ a.label }}
+              </button>
+            } @else {
+              <button
+                mat-stroked-button
+                type="button"
+                [class.warn-action]="a.variant === 'danger'"
+                [disabled]="busy()"
+                (click)="transition(a)"
+                [attr.data-testid]="'action-' + a.target"
+              >
+                <mat-icon aria-hidden="true">{{ a.icon }}</mat-icon> {{ a.label }}
+              </button>
+            }
           }
           @if (canEscalate()) {
             <button mat-stroked-button type="button" [disabled]="busy()" (click)="escalate()" data-testid="action-escalate">

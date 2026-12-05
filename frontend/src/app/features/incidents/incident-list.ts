@@ -1,6 +1,6 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -87,7 +87,10 @@ export class IncidentList {
   private readonly queryParams = toSignal(this.route.queryParams, { initialValue: {} });
   /** The URL is the single source of truth for filter, sort and page state. */
   protected readonly filters = computed(() => filtersFromParams(this.queryParams()));
-  protected readonly hasFilters = computed(() => activeFilterCount(this.filters()) > 0);
+  protected readonly activeCount = computed(() => activeFilterCount(this.filters()));
+  protected readonly hasFilters = computed(() => this.activeCount() > 0);
+  /** Mobile only: the filter panel is collapsed by default. Desktop always shows it. */
+  protected readonly filtersOpen = signal(false);
 
   constructor() {
     effect(() => {

@@ -58,6 +58,8 @@ export class SlaChip {
   readonly icon = computed(() => ICON[this.state()] ?? 'schedule');
   readonly countdown = computed(() => {
     if (this.final() || this.state() === 'MET') return null;
-    return countdownTo(this.dueAt(), this.clock.now())?.text ?? null;
+    const text = countdownTo(this.dueAt(), this.clock.now())?.text;
+    // Keep the chip short: "12h 48m over" instead of "overdue by 12h 48m".
+    return text?.replace(/^overdue by (.*)$/, '$1 over') ?? null;
   });
 }

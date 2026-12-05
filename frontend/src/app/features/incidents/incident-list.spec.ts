@@ -3,7 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { Subject } from "rxjs";
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { Subject, of } from 'rxjs';
 import { incident } from '../../../testing/fixtures';
 import { AuthStore } from '../../core/auth/auth.store';
 import { RealtimeService } from '../../core/realtime/realtime.service';
@@ -47,6 +48,23 @@ describe('IncidentList (URL <-> state)', () => {
     expect(p.get('page')).toBe('1');
     expect(p.get('q')).toBe('vpn');
     req.flush(page());
+  });
+
+  it('collapses the filters behind a toggle with the active count when compact', async () => {
+    const bp = TestBed.inject(BreakpointObserver);
+    vi.spyOn(bp, 'observe').mockReturnValue(of({ matches: true, breakpoints: {} }));
+    await harness.navigateByUrl('/incidents?status=OPEN&priority=P1');
+    http.expectOne((r) => r.url === '/api/incidents').flush(page());
+    harness.detectChanges();
+    const root = harness.routeNativeElement as HTMLElement;
+    const toggle = root.querySelector('[data-testid="filters-toggle"]') as HTMLButtonElement;
+    expect(toggle.textContent).toContain('Filters (2)');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect((root.querySelector('#incident-filters') as HTMLElement).hidden).toBe(true);
+    toggle.click();
+    harness.detectChanges();
+    expect((root.querySelector('#incident-filters') as HTMLElement).hidden).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('renders incident rows with test ids and the contract fields', async () => {

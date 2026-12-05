@@ -81,6 +81,14 @@ describe('status machine', () => {
       expect(availableActions('RESOLVED', STAFF).map((a) => a.label)).toEqual(['Close', 'Reopen']);
     });
 
+    it('fills only the main forward step; cancel is a danger action, reopen is secondary', () => {
+      const v = (s: Parameters<typeof availableActions>[0], a: Parameters<typeof availableActions>[1]) =>
+        Object.fromEntries(availableActions(s, a).map((x) => [x.target, x.variant]));
+      expect(v('OPEN', STAFF)).toEqual({ IN_PROGRESS: 'primary', CLOSED: 'danger' });
+      expect(v('IN_PROGRESS', STAFF)).toEqual({ ON_HOLD: 'secondary', RESOLVED: 'primary' });
+      expect(v('RESOLVED', STAFF)).toEqual({ CLOSED: 'primary', IN_PROGRESS: 'secondary' });
+    });
+
     it('offers nothing on a closed incident', () => {
       expect(availableActions('CLOSED', STAFF)).toEqual([]);
     });

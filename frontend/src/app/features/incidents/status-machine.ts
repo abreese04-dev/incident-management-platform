@@ -14,6 +14,8 @@ export interface TransitionAction {
   requiresNote: boolean;
   /** Ask the user to confirm (cancel). */
   confirm: boolean;
+  /** primary = main forward step (filled); secondary = stroked; danger = stroked, warn colour. */
+  variant: 'primary' | 'secondary' | 'danger';
 }
 
 /**
@@ -58,6 +60,14 @@ const LABELS: Record<string, { label: string; icon: string }> = {
   'RESOLVED>IN_PROGRESS': { label: 'Reopen', icon: 'replay' },
 };
 
+const VARIANT: Record<string, TransitionAction['variant']> = {
+  'OPEN>IN_PROGRESS': 'primary',
+  'OPEN>CLOSED': 'danger',
+  'IN_PROGRESS>RESOLVED': 'primary',
+  'ON_HOLD>IN_PROGRESS': 'primary',
+  'RESOLVED>CLOSED': 'primary',
+};
+
 /** Buttons to render for the current status and actor. */
 export function availableActions(current: Status, actor: TransitionActor): TransitionAction[] {
   return allowedTargets(current, actor).map((target) => {
@@ -70,6 +80,7 @@ export function availableActions(current: Status, actor: TransitionActor): Trans
       icon: meta.icon,
       requiresNote: target === 'RESOLVED',
       confirm: current === 'OPEN' && target === 'CLOSED',
+      variant: VARIANT[`${current}>${target}`] ?? 'secondary',
     };
   });
 }

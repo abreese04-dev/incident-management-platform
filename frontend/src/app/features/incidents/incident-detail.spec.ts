@@ -66,6 +66,15 @@ describe('IncidentDetail', () => {
     expect(testIds()).toEqual(['action-IN_PROGRESS', 'action-CLOSED', 'action-escalate']);
   });
 
+  it('Cancel is stroked (not filled) while Start work stays the filled primary action', async () => {
+    await open({ staff: true, userId: 7, status: 'OPEN' });
+    const start = el().querySelector('[data-testid="action-IN_PROGRESS"]') as HTMLElement;
+    const cancel = el().querySelector('[data-testid="action-CLOSED"]') as HTMLElement;
+    expect(start.className).toContain('mat-mdc-unelevated-button');
+    expect(cancel.className).toContain('mat-mdc-outlined-button');
+    expect(cancel.className).toContain('warn-action');
+  });
+
   it('the reporter (requester) of a RESOLVED incident can only confirm or reopen; no history tab', async () => {
     await open({ staff: false, userId: 3, status: 'RESOLVED' }); // reporter id is 3 in the fixture
     expect(testIds()).toEqual(['action-CLOSED', 'action-IN_PROGRESS']);
