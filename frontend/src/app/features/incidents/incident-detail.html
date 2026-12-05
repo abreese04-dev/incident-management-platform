@@ -1,0 +1,152 @@
+<div class="page">
+  <nav aria-label="Breadcrumb">
+    <a mat-button routerLink="/incidents" class="back"><mat-icon aria-hidden="true">arrow_back</mat-icon> All incidents</a>
+  </nav>
+
+  @if (loading() && !incident()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading incident" />
+  } @else if (notFound()) {
+    <app-empty-state icon="search_off" title="Incident not found" message="It may not exist, or you may not have access to it.">
+      <a mat-flat-button routerLink="/incidents">Back to incidents</a>
+    </app-empty-state>
+  } @else if (incident(); as inc) {
+    <header class="surface-card head" [class.flash]="flash()" data-testid="incident-header">
+      <div class="head-top">
+        <span class="key" data-testid="incident-key">{{ inc.key }}</span>
+        <app-status-badge [status]="inc.status" />
+        <app-priority-badge [priority]="inc.priority" />
+        <app-sla-chip [state]="inc.slaState" [dueAt]="inc.resolutionDueAt" [final]="isFinal()" />
+        @if (inc.escalationLevel > 0) {
+          <span class="escalation" data-testid="escalation-level" [attr.title]="'Escalated ' + inc.escalationLevel + ' time(s)'">
+            <mat-icon aria-hidden="true">trending_up</mat-icon> Escalation level {{ inc.escalationLevel }}
+          </span>
+        }
+      </div>
+      <h1 data-testid="incident-title">{{ inc.title }}</h1>
+      <p class="muted sub">
+        Reported by {{ inc.reporter.fullName }} {{ inc.createdAt | relativeTime }} &middot; {{ categoryLabel[inc.category] }}
+      </p>
+
+      @if (actions().length > 0 || canEscalate()) {
+        <div class="actions" role="group" aria-label="Incident actions">
+          @for (a of actions(); track a.target) {
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="busy()"
+              (click)="transition(a)"
+              [attr.data-testid]="'action-' + a.target"
+            >
+              <mat-icon aria-hidden="true">{{ a.icon }}</mat-icon> {{ a.label }}
+            </button>
+          }
+          @if (canEscalate()) {
+            <button mat-stroked-button type="button" [disabled]="busy()" (click)="escalate()" data-testid="action-escalate">
+              <mat-icon aria-hidden="true">trending_up</mat-icon> Escalate
+            </button>
+          }
+        </div>
+      }
+      @if (busy()) {
+        <mat-progress-bar mode="indeterminate" class="busy" aria-label="Saving" />
+      }
+    </header>
+
+    <div class="layout">
+      <main class="main">
+        <section class="surface-card" aria-labelledby="desc-h">
+          <h2 id="desc-h">Description</h2>
+          <p class="description" data-testid="incident-description">{{ inc.description }}</p>
+        </section>
+
+        @if (inc.resolutionNote) {
+          <section class="surface-card resolution" aria-labelledby="res-h">
+            <h2 id="res-h"><mat-icon aria-hidden="true">check_circle</mat-icon> Resolution</h2>
+            <p class="description" data-testid="resolution-note">{{ inc.resolutionNote }}</p>
+          </section>
+        }
+
+        <section class="surface-card tabs">
+          <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false" dynamicHeight>
+            <mat-tab label="Comments">
+              <div class="tab-body">
+                <app-incident-comments [incidentId]="inc.id" [staff]="staff()" [refresh]="refreshKey()" />
+              </div>
+            </mat-tab>
+            @if (staff()) {
+              <mat-tab label="History">
+                <div class="tab-body" data-testid="history-tab">
+                  <app-incident-history [incidentId]="inc.id" [refresh]="refreshKey()" />
+                </div>
+              </mat-tab>
+            }
+          </mat-tab-group>
+        </section>
+      </main>
+
+      <aside class="side" aria-label="Incident details">
+        <section class="surface-card panel">
+          <h2>Reporter</h2>
+          <div class="person">
+            <app-user-avatar [name]="inc.reporter.fullName" [size]="28" />
+            <div class="who">
+              <span class="name" data-testid="reporter-name">{{ inc.reporter.fullName }}</span>
+              <span class="muted small">{{ inc.reporter.email }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="surface-card panel">
+          <h2>Assignee</h2>
+          <app-assignee-picker [assignee]="inc.assignee" [readonly]="!canEdit()" [disabled]="busy()" (assign)="assign($event)" />
+        </section>
+
+        <section class="surface-card panel">
+          <h2>Details</h2>
+          @if (canEdit()) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-width">
+              <mat-label>Priority</mat-label>
+              <mat-select [value]="inc.priority" [disabled]="busy()" (selectionChange)="setPriority($event.value)" data-testid="edit-priority">
+                @for (p of priorities; track p) {
+                  <mat-option [value]="p">{{ p }} {{ priorityLabel[p] }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-width">
+              <mat-label>Category</mat-label>
+              <mat-select [value]="inc.category" [disabled]="busy()" (selectionChange)="setCategory($event.value)" data-testid="edit-category">
+                @for (c of categories; track c) {
+                  <mat-option [value]="c">{{ categoryLabel[c] }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+          <dl class="facts">
+            <dt>Created</dt>
+            <dd>{{ inc.createdAt | date: 'medium' }}</dd>
+            <dt>Updated</dt>
+            <dd>{{ inc.updatedAt | relativeTime }}</dd>
+            <dt>First response due</dt>
+            <dd>{{ inc.responseDueAt | date: 'medium' }}</dd>
+            <dt>First response</dt>
+            <dd>{{ inc.firstResponseAt ? (inc.firstResponseAt | date: 'medium') : 'Not yet' }}</dd>
+            <dt>Resolution due</dt>
+            <dd>{{ inc.resolutionDueAt | date: 'medium' }}</dd>
+            @if (inc.resolvedAt) {
+              <dt>Resolved</dt>
+              <dd>{{ inc.resolvedAt | date: 'medium' }}</dd>
+            }
+            @if (inc.closedAt) {
+              <dt>Closed</dt>
+              <dd>{{ inc.closedAt | date: 'medium' }}</dd>
+            }
+          </dl>
+        </section>
+      </aside>
+    </div>
+  } @else {
+    <app-empty-state icon="error_outline" title="Could not load the incident">
+      <button mat-stroked-button type="button" (click)="reload()">Try again</button>
+    </app-empty-state>
+  }
+</div>

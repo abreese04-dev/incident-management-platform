@@ -1,0 +1,77 @@
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<mat-toolbar class="toolbar">
+  @if (isMobile()) {
+    <button mat-icon-button type="button" (click)="navOpen.set(!navOpen())" aria-label="Toggle navigation menu" data-testid="nav-toggle">
+      <mat-icon aria-hidden="true">menu</mat-icon>
+    </button>
+  }
+  <a class="brand" routerLink="/" aria-label="IMS home">
+    <mat-icon aria-hidden="true">support_agent</mat-icon>
+    <span>IMS</span>
+  </a>
+  <span class="spacer"></span>
+
+  <span
+    class="conn"
+    role="status"
+    [attr.data-status]="realtime.status()"
+    [matTooltip]="'Real-time updates: ' + statusText()"
+    data-testid="connection-status"
+  >
+    <span class="dot" aria-hidden="true"></span>
+    <span class="conn-label">{{ statusText() }}</span>
+  </span>
+
+  <app-notification-bell />
+
+  <button mat-icon-button type="button" [matMenuTriggerFor]="userMenu" aria-label="User menu" data-testid="user-menu">
+    <app-user-avatar [name]="auth.user()?.fullName" [size]="32" />
+  </button>
+  <mat-menu #userMenu="matMenu" xPosition="before">
+    <div class="user-info">
+      <strong>{{ auth.user()?.fullName }}</strong>
+      <span class="muted">{{ auth.user()?.email }}</span>
+      <span class="role" data-testid="user-role">{{ roleLabel() }}</span>
+    </div>
+    <button mat-menu-item type="button" (click)="logout()" data-testid="logout">
+      <mat-icon aria-hidden="true">logout</mat-icon>
+      <span>Log out</span>
+    </button>
+  </mat-menu>
+</mat-toolbar>
+
+<mat-sidenav-container class="container">
+  <mat-sidenav
+    class="sidenav"
+    [mode]="isMobile() ? 'over' : 'side'"
+    [opened]="navOpen()"
+    (openedChange)="navOpen.set($event)"
+    [fixedInViewport]="isMobile()"
+    fixedTopGap="56"
+    role="navigation"
+    aria-label="Main navigation"
+  >
+    <mat-nav-list>
+      @for (item of navItems(); track item.link) {
+        <a mat-list-item [routerLink]="item.link" routerLinkActive="active" #rla="routerLinkActive" [activated]="rla.isActive" [attr.aria-current]="rla.isActive ? 'page' : null" (click)="onNavigate()" [attr.data-testid]="item.testId">
+          <mat-icon matListItemIcon aria-hidden="true">{{ item.icon }}</mat-icon>
+          <span matListItemTitle>{{ item.label }}</span>
+        </a>
+      }
+      @if (adminItems().length) {
+        <div class="section" role="separator">Administration</div>
+        @for (item of adminItems(); track item.link) {
+          <a mat-list-item [routerLink]="item.link" routerLinkActive="active" #rla="routerLinkActive" [activated]="rla.isActive" [attr.aria-current]="rla.isActive ? 'page' : null" (click)="onNavigate()" [attr.data-testid]="item.testId">
+            <mat-icon matListItemIcon aria-hidden="true">{{ item.icon }}</mat-icon>
+            <span matListItemTitle>{{ item.label }}</span>
+          </a>
+        }
+      }
+    </mat-nav-list>
+  </mat-sidenav>
+
+  <mat-sidenav-content id="main-content" tabindex="-1">
+    <router-outlet />
+  </mat-sidenav-content>
+</mat-sidenav-container>

@@ -1,0 +1,99 @@
+<div class="page">
+  <app-page-header title="Dashboard" subtitle="Operational overview and SLA performance">
+    <mat-button-toggle-group
+      [value]="days()"
+      (change)="setDays($event.value)"
+      aria-label="Time window"
+      hideSingleSelectionIndicator
+      data-testid="dashboard-window"
+    >
+      @for (w of windows; track w) {
+        <mat-button-toggle [value]="w" [attr.data-testid]="'window-' + w">{{ w }} days</mat-button-toggle>
+      }
+    </mat-button-toggle-group>
+    <button mat-icon-button type="button" (click)="refresh()" aria-label="Refresh dashboard" [disabled]="loading()">
+      <mat-icon aria-hidden="true">refresh</mat-icon>
+    </button>
+  </app-page-header>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading dashboard" />
+  }
+
+  @if (failed() && !summary()) {
+    <app-empty-state icon="error_outline" title="Could not load analytics" message="Check your connection and try again.">
+      <button mat-stroked-button type="button" (click)="refresh()">Retry</button>
+    </app-empty-state>
+  } @else if (summary()) {
+    <section class="cards" aria-label="Key metrics" data-testid="dashboard-cards">
+      @for (c of cards(); track c.id) {
+        <app-stat-card [label]="c.label" [value]="c.value" [hint]="c.hint" [icon]="c.icon" [tone]="c.tone" [attr.data-testid]="'stat-' + c.id" />
+      }
+    </section>
+
+    <section class="surface-card" aria-labelledby="vol-h">
+      <h2 id="vol-h">Daily volume</h2>
+      <p class="muted sub">Incidents created and resolved per day (UTC), last {{ days() }} days</p>
+      <app-bar-chart
+        title="Daily incident volume: created versus resolved"
+        [categories]="volume().categories"
+        [series]="volume().series"
+        [height]="260"
+      />
+    </section>
+
+    <div class="grid">
+      <section class="surface-card" aria-labelledby="pri-h">
+        <h2 id="pri-h">Open by priority</h2>
+        <app-bar-chart
+          title="Open incidents by priority"
+          [categories]="byPriority().categories"
+          [series]="byPriority().series"
+          [categoryColors]="byPriority().colors"
+          [horizontal]="true"
+        />
+      </section>
+
+      <section class="surface-card" aria-labelledby="st-h">
+        <h2 id="st-h">By status</h2>
+        <app-bar-chart
+          title="All incidents by status"
+          [categories]="byStatus().categories"
+          [series]="byStatus().series"
+          [categoryColors]="byStatus().colors"
+          [horizontal]="true"
+        />
+      </section>
+
+      <section class="surface-card" aria-labelledby="cat-h">
+        <h2 id="cat-h">By category</h2>
+        <p class="muted sub">Created in the last {{ days() }} days</p>
+        <app-bar-chart
+          title="Incidents created in the window by category"
+          [categories]="byCategory().categories"
+          [series]="byCategory().series"
+          [horizontal]="true"
+        />
+      </section>
+
+      <section class="surface-card" aria-labelledby="wl-h">
+        <h2 id="wl-h">Agent workload</h2>
+        <p class="muted sub">Open incidents assigned to each active staff member</p>
+        @if (workload().length === 0) {
+          <p class="muted">No active staff.</p>
+        }
+        <ul class="workload" data-testid="agent-workload">
+          @for (w of workload(); track w.agent.id) {
+            <li>
+              <app-user-avatar [name]="w.agent.fullName" [size]="28" />
+              <div class="w-main">
+                <div class="w-row"><span class="w-name">{{ w.agent.fullName }}</span><span class="w-count">{{ w.open }}</span></div>
+                <div class="w-track" aria-hidden="true"><div class="w-fill" [style.width.%]="w.pct"></div></div>
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+  }
+</div>

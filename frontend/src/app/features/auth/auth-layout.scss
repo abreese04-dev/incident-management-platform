@@ -1,0 +1,46 @@
+:host {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 16px;
+  background: linear-gradient(160deg, var(--mat-sys-primary-container), var(--mat-sys-surface) 60%);
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--ims-border);
+  border-radius: 16px;
+  padding: 32px 28px;
+  box-shadow: var(--mat-sys-level2);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-title-large);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+h1 { font: var(--mat-sys-headline-small); margin: 8px 0 4px; }
+p.lead { margin: 0 0 20px; }
+
+form { display: flex; flex-direction: column; gap: 4px; }
+
+.submit { height: 44px; margin-top: 8px; }
+
+.alt { margin-top: 16px; text-align: center; }
+
+.demo {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ims-border);
+}
+.demo h2 { font: var(--mat-sys-title-small); margin-bottom: 4px; }
+.demo p { margin: 0 0 8px; font: var(--mat-sys-body-small); }
+.demo .buttons { display: flex; flex-wrap: wrap; gap: 8px; }

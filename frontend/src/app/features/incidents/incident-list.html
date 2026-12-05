@@ -1,0 +1,152 @@
+<div class="page">
+  <app-page-header title="Incidents" [subtitle]="auth.isStaff() ? 'Triage and manage all incidents' : 'Incidents you reported'">
+    <a mat-flat-button routerLink="/incidents/new" data-testid="create-incident">
+      <mat-icon aria-hidden="true">add</mat-icon> New incident
+    </a>
+  </app-page-header>
+
+  <section class="surface-card" aria-label="Filters">
+    <app-incident-filter-bar [filters]="filters()" [staff]="auth.isStaff()" (filtersChange)="onFilters($event)" />
+  </section>
+
+  <section class="surface-card list" aria-label="Incident list" [attr.aria-busy]="store.loading()">
+    @if (store.error()) {
+      <p class="form-error" role="alert">
+        {{ store.error() }}
+        <button mat-button type="button" (click)="store.reload()">Retry</button>
+      </p>
+    }
+
+    @if (compact()) {
+      <div class="sort-row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Sort by</mat-label>
+          <mat-select [value]="filters().sort" (selectionChange)="onSortField($event.value)">
+            @for (f of sortFields; track f) {
+              <mat-option [value]="f">{{ sortLabel[f] }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <button mat-icon-button type="button" (click)="toggleDir()" [attr.aria-label]="filters().dir === 'asc' ? 'Sort ascending, switch to descending' : 'Sort descending, switch to ascending'">
+          <mat-icon aria-hidden="true">{{ filters().dir === 'asc' ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+        </button>
+      </div>
+    }
+
+    @if (store.initialLoading()) {
+      <div class="skeleton" aria-label="Loading incidents" role="status">
+        @for (r of skeletonRows; track r) {
+          <div class="skeleton-row"><span class="bar w1"></span><span class="bar w2"></span><span class="bar w3"></span></div>
+        }
+      </div>
+    } @else if (store.items().length === 0 && !store.error()) {
+      <app-empty-state
+        [icon]="hasFilters() ? 'search_off' : 'inbox'"
+        [title]="hasFilters() ? 'No incidents match your filters' : 'No incidents yet'"
+        [message]="hasFilters() ? 'Try removing a filter or searching for something else.' : 'Create the first incident to get started.'"
+      >
+        @if (hasFilters()) {
+          <button mat-stroked-button type="button" (click)="clearFilters()">Clear filters</button>
+        } @else {
+          <a mat-flat-button routerLink="/incidents/new">Create incident</a>
+        }
+      </app-empty-state>
+    } @else if (compact()) {
+      <ul class="cards">
+        @for (i of store.items(); track i.id) {
+          <li class="card" data-testid="incident-row" [attr.data-incident-id]="i.id" [attr.data-incident-key]="i.key" (click)="open(i)">
+            <div class="card-top">
+              <a class="key" [routerLink]="['/incidents', i.id]" (click)="$event.stopPropagation()" data-testid="incident-link">{{ i.key }}</a>
+              <app-status-badge [status]="i.status" />
+              <app-priority-badge [priority]="i.priority" [compact]="true" />
+            </div>
+            <div class="card-title">{{ i.title }}</div>
+            <div class="card-meta muted">
+              {{ catLabel(i.category) }} &middot;
+              {{ i.assignee ? i.assignee.fullName : 'Unassigned' }} &middot;
+              {{ i.createdAt | relativeTime }}
+            </div>
+            <app-sla-chip [state]="i.slaState" [dueAt]="i.resolutionDueAt" [final]="isFinal(i)" />
+          </li>
+        }
+      </ul>
+    } @else {
+      <div class="table-wrap">
+        <table
+          mat-table
+          [dataSource]="store.items()"
+          matSort
+          [matSortActive]="filters().sort"
+          [matSortDirection]="filters().dir"
+          matSortDisableClear
+          (matSortChange)="onSort($event)"
+          [trackBy]="trackById"
+          data-testid="incident-table"
+        >
+          <ng-container matColumnDef="key">
+            <th mat-header-cell *matHeaderCellDef>Key</th>
+            <td mat-cell *matCellDef="let i">
+              <a class="key" [routerLink]="['/incidents', i.id]" (click)="$event.stopPropagation()" data-testid="incident-link">{{ i.key }}</a>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="title">
+            <th mat-header-cell *matHeaderCellDef>Title</th>
+            <td mat-cell *matCellDef="let i" class="title-cell">{{ i.title }}</td>
+          </ng-container>
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header="status">Status</th>
+            <td mat-cell *matCellDef="let i"><app-status-badge [status]="i.status" /></td>
+          </ng-container>
+          <ng-container matColumnDef="priority">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header="priority">Priority</th>
+            <td mat-cell *matCellDef="let i"><app-priority-badge [priority]="i.priority" /></td>
+          </ng-container>
+          <ng-container matColumnDef="category">
+            <th mat-header-cell *matHeaderCellDef>Category</th>
+            <td mat-cell *matCellDef="let i">{{ catLabel(i.category) }}</td>
+          </ng-container>
+          <ng-container matColumnDef="assignee">
+            <th mat-header-cell *matHeaderCellDef>Assignee</th>
+            <td mat-cell *matCellDef="let i">
+              @if (i.assignee; as a) {
+                <span class="assignee"><app-user-avatar [name]="a.fullName" [size]="24" /> {{ a.fullName }}</span>
+              } @else {
+                <span class="muted">Unassigned</span>
+              }
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="sla">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header="resolutionDueAt">SLA</th>
+            <td mat-cell *matCellDef="let i"><app-sla-chip [state]="i.slaState" [dueAt]="i.resolutionDueAt" [final]="isFinal(i)" /></td>
+          </ng-container>
+          <ng-container matColumnDef="created">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header="createdAt">Created</th>
+            <td mat-cell *matCellDef="let i" [title]="i.createdAt | date: 'medium'">{{ i.createdAt | relativeTime }}</td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="columns"></tr>
+          <tr
+            mat-row
+            *matRowDef="let row; columns: columns"
+            class="row"
+            data-testid="incident-row"
+            [attr.data-incident-id]="row.id"
+            [attr.data-incident-key]="row.key"
+            (click)="open(row)"
+          ></tr>
+        </table>
+      </div>
+    }
+
+    <mat-paginator
+      [length]="store.total()"
+      [pageIndex]="filters().page"
+      [pageSize]="filters().size"
+      [pageSizeOptions]="pageSizes"
+      [showFirstLastButtons]="true"
+      (page)="onPage($event)"
+      aria-label="Select page of incidents"
+      data-testid="incident-paginator"
+    />
+  </section>
+</div>
