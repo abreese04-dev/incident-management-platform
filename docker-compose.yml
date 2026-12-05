@@ -1,0 +1,93 @@
+# Full local stack: `docker compose up -d --build --wait`, then open http://localhost:8088
+# Two API instances sit behind nginx to exercise cross-instance WebSocket fan-out (Redis pub/sub)
+# and the single-runner SLA scanner (Postgres advisory lock).
+name: ims
+
+x-api: &api
+  build: ./backend
+  image: ims-backend:local
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  environment: &api-env
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ims
+    SPRING_DATASOURCE_USERNAME: ims
+    SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ims}
+    SPRING_DATA_REDIS_HOST: redis
+    IMS_JWT_SECRET: ${IMS_JWT_SECRET:-local-dev-only-secret-change-me-0123456789abcdef}
+    LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+  deploy:
+    resources:
+      limits: { memory: 768m }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ims
+      POSTGRES_USER: ims
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ims}
+    ports: ["5432:5432"]          # published for local dev (`./mvnw spring-boot:run`) and benchmarks
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ims -d ims"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api-1:
+    <<: *api
+    environment:
+      <<: *api-env
+      SPRING_PROFILES_ACTIVE: ${API1_PROFILES:-demo}   # api-1 seeds demo data (idempotent)
+      IMS_INSTANCE_ID: api-1
+    ports: ["8081:8081"]           # actuator (management port) for local inspection only
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api-env
+      IMS_INSTANCE_ID: api-2
+    depends_on:
+      api-1: { condition: service_healthy }   # let api-1 run migrations + seed first
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/frontend.Dockerfile
+    image: ims-frontend:local
+    restart: unless-stopped
+    depends_on:
+      api-1: { condition: service_healthy }
+      api-2: { condition: service_healthy }
+    ports: ["8088:80"]
+
+  # Optional observability: `docker compose --profile observability up -d`
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [observability]
+    volumes: [./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes: [./infra/observability/grafana:/etc/grafana/provisioning:ro]
+    ports: ["3000:3000"]
+
+volumes:
+  pgdata:

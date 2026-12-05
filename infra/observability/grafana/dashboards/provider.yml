@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: ims
+    folder: IMS
+    type: file
+    options:
+      path: /etc/grafana/provisioning/dashboards
