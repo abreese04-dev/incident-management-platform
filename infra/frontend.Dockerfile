@@ -2,7 +2,7 @@
 # Build context: repository root (needs frontend/ and infra/nginx/).
 FROM node:22-alpine AS build
 WORKDIR /src
-COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build

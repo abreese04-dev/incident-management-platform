@@ -1,0 +1,10 @@
+.git
+.claude
+**/node_modules
+**/.angular
+**/dist
+**/coverage
+backend/target
+e2e
+scripts/benchmark/results
+infra/aws/terraform/.terraform
