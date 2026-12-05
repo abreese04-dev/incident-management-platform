@@ -64,20 +64,21 @@ import { NotificationStore } from './notification.store';
     .bell { position: relative; }
     .badge {
       position: absolute;
-      top: 4px;
-      right: 2px;
+      top: 2px;
+      right: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       min-width: 18px;
       height: 18px;
-      padding: 0 5px;
+      padding: 0 4px;
       border-radius: 9px;
-      background: #d32f2f;
+      background: #c62828;
       color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 18px;
-      text-align: center;
-      border: 2px solid var(--mat-sys-primary);
-      box-sizing: content-box;
+      font: 700 10px/1 Roboto, sans-serif;
+      box-shadow: 0 0 0 2px var(--mat-sys-primary);
+      box-sizing: border-box;
+      pointer-events: none;
     }
     .menu-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px 16px; min-width: 280px; }
     .empty { padding: 12px 16px; margin: 0; }

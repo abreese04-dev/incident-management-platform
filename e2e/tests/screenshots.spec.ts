@@ -1,7 +1,7 @@
 import { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { apiAs, createIncident, mutateIncident, tokenFor, uniqueTitle } from '../support/api';
+import { apiAs, createIncident, mutateIncident, tokenFor } from '../support/api';
 import { expect, test } from '../support/fixtures';
 import { gotoAuthed } from '../support/ui';
 
@@ -90,7 +90,7 @@ test.describe('README screenshots', () => {
     }
     if (incidentId === null) {
       const inc = await createIncident('riley', {
-        title: uniqueTitle('VPN drops every few minutes'),
+        title: 'VPN drops every few minutes',
         description: 'The VPN disconnects every five to ten minutes since this morning, on the office Wi-Fi only.',
         priority: 'P2',
         category: 'NETWORK',
@@ -122,6 +122,7 @@ test.describe('README screenshots', () => {
     const { page } = await openSession('admin', { viewport: DESKTOP, goto: '/dashboard' });
     await expect(page.getByTestId('dashboard-cards')).toBeVisible();
     await expect(page.getByTestId('stat-value').first()).toBeVisible();
+    await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected');
     await shoot(page, 'dashboard');
   });
 
