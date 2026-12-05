@@ -1,6 +1,6 @@
 # IMS: IT Incident & Support Management Platform
 
-A portfolio-grade full-stack app built with Spring Boot 4 (Java 21), Angular 22, PostgreSQL 17, Redis 7, STOMP WebSockets, Docker and GitHub Actions.
+A portfolio-grade full-stack app built with Spring Boot 4 (Java 21), Angular 21, PostgreSQL 17, Redis 7, STOMP WebSockets, Docker and GitHub Actions.
 
 ## Source of truth
 - `docs/api-contract.md`: REST + WebSocket contract. **Update it first** when changing an API.
