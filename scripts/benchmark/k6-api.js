@@ -66,7 +66,7 @@ export function handleSummary(data) {
   for (const n of NAMES) {
     const m = data.metrics[`http_req_duration{name:${n}}`];
     const c = data.metrics[`http_reqs{name:${n}}`];
-    if (!m || !m.values || m.values.count === 0 && !c) continue;
+    if (!m || !c || c.values.count === 0) continue;
     const v = m.values;
     rows.push(`| ${n} | ${c ? c.values.count : ''} | ${v.med.toFixed(1)} | ${v['p(95)'].toFixed(1)} | ${v['p(99)'].toFixed(1)} | ${v.max.toFixed(1)} |`);
   }

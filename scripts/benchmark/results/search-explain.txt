@@ -1,0 +1,95 @@
+Pager usage is off.
+=== [selective term "(42424)"] WITH trigram GIN indexes ===
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=6.080..6.083 rows=1 loops=1)
+   Buffers: shared hit=726
+   ->  Sort (actual time=6.078..6.080 rows=1 loops=1)
+         Sort Key: created_at DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=726
+         ->  Bitmap Heap Scan on incidents (actual time=5.970..5.972 rows=1 loops=1)
+               Recheck Cond: ((lower((title)::text) ~~ '%(42424)%'::text) OR (lower(description) ~~ '%(42424)%'::text))
+               Heap Blocks: exact=1
+               Buffers: shared hit=723
+               ->  BitmapOr (actual time=5.923..5.924 rows=0 loops=1)
+                     Buffers: shared hit=722
+                     ->  Bitmap Index Scan on ix_incidents_title_trgm (actual time=2.620..2.620 rows=1 loops=1)
+                           Index Cond: (lower((title)::text) ~~ '%(42424)%'::text)
+                           Buffers: shared hit=237
+                     ->  Bitmap Index Scan on ix_incidents_description_trgm (actual time=3.302..3.302 rows=1 loops=1)
+                           Index Cond: (lower(description) ~~ '%(42424)%'::text)
+                           Buffers: shared hit=485
+ Planning:
+   Buffers: shared hit=256
+ Planning Time: 4.354 ms
+ Execution Time: 6.760 ms
+(22 rows)
+
+=== [common term "phishing"] WITH trigram GIN indexes ===
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.234..2.448 rows=20 loops=1)
+   Buffers: shared hit=207
+   ->  Index Scan using ix_incidents_created on incidents (actual time=0.233..2.443 rows=20 loops=1)
+         Filter: ((lower((title)::text) ~~ '%phishing%'::text) OR (lower(description) ~~ '%phishing%'::text))
+         Rows Removed by Filter: 195
+         Buffers: shared hit=207
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.362 ms
+ Execution Time: 2.475 ms
+(10 rows)
+
+BEGIN
+DROP INDEX
+DROP INDEX
+=== [selective term "(42424)"] WITHOUT trigram indexes ===
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=73.541..87.236 rows=1 loops=1)
+   Buffers: shared hit=3482
+   ->  Gather Merge (actual time=73.539..87.232 rows=1 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=3482
+         ->  Sort (actual time=66.205..66.206 rows=0 loops=3)
+               Sort Key: created_at DESC
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=3482
+               Worker 0:  Sort Method: quicksort  Memory: 25kB
+               Worker 1:  Sort Method: quicksort  Memory: 25kB
+               ->  Parallel Seq Scan on incidents (actual time=53.960..65.882 rows=0 loops=3)
+                     Filter: ((lower((title)::text) ~~ '%(42424)%'::text) OR (lower(description) ~~ '%(42424)%'::text))
+                     Rows Removed by Filter: 33420
+                     Buffers: shared hit=3408
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.183 ms
+ Execution Time: 87.388 ms
+(20 rows)
+
+=== [common term "phishing"] WITHOUT trigram indexes ===
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=70.024..76.145 rows=20 loops=1)
+   Buffers: shared hit=3482
+   ->  Gather Merge (actual time=70.022..76.139 rows=20 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=3482
+         ->  Sort (actual time=62.375..62.378 rows=16 loops=3)
+               Sort Key: created_at DESC
+               Sort Method: top-N heapsort  Memory: 26kB
+               Buffers: shared hit=3482
+               Worker 0:  Sort Method: top-N heapsort  Memory: 26kB
+               Worker 1:  Sort Method: top-N heapsort  Memory: 26kB
+               ->  Parallel Seq Scan on incidents (actual time=0.111..61.507 rows=3334 loops=3)
+                     Filter: ((lower((title)::text) ~~ '%phishing%'::text) OR (lower(description) ~~ '%phishing%'::text))
+                     Rows Removed by Filter: 30087
+                     Buffers: shared hit=3408
+ Planning Time: 0.140 ms
+ Execution Time: 76.226 ms
+(18 rows)
+
+ROLLBACK

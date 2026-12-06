@@ -1,0 +1,5 @@
+date: 2026-12-05T18:59:32Z
+cpu: AMD Ryzen 9 6900HS Creator Edition (16 vCPU visible to Docker)
+memory: 13 GiB
+docker: Docker version 29.10.1, build c48360f
+topology: nginx -> 2 API instances (768 MiB limit each) -> Postgres 17 + Redis 7, all on one host

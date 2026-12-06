@@ -23,10 +23,14 @@ docker compose exec -T postgres psql -q -U ims -d ims -v n="$N" < scripts/benchm
 
 echo "== search query plans"
 docker compose exec -T postgres psql -U ims -d ims < scripts/benchmark/search-explain.sql > "$OUT/search-explain.txt"
-grep -E "===|Execution Time|Scan" "$OUT/search-explain.txt"
+grep -E "===|Execution Time" "$OUT/search-explain.txt"
 
 echo "== warm-up"
 k6 -e SCENARIO=mixed -e VUS=10 -e DURATION=20s > /dev/null
+
+echo "== single-user baseline (1 VU: latency without contention)"
+k6 -e SCENARIO=mixed -e VUS=1 -e DURATION=30s
+mv "$OUT/k6-mixed.md" "$OUT/k6-baseline.md"; mv "$OUT/k6-mixed.json" "$OUT/k6-baseline.json"
 
 echo "== mixed read/write load"
 k6 -e SCENARIO=mixed -e VUS="${VUS:-50}" -e DURATION="${DURATION:-60s}"
